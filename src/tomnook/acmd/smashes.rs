@@ -1,0 +1,66 @@
+use super::*;
+
+// Daño del smash lateral: 5 % sin cargar, 19 % con la carga completa.
+const FSMASH_MIN: f32 = 5.0;
+const FSMASH_MAX: f32 = 19.0;
+
+// Smash lateral: Tom Nook llama a Timmy y Tommy y los dos dan una patada.
+// Animación de Canela: 65 f; la carga empieza en el frame 4 y el golpe sale en el 13.
+unsafe extern "C" fn tomnook_attacks4(a: &mut L2CAgentBase) {
+    frame(a.lua_state_agent, 4.0);
+    start_smash_hold(a);
+    frame(a.lua_state_agent, 13.0);
+    // El juego ya multiplica el daño por la carga (1.0 a 1.4). Se calcula cuánta carga hay
+    // y se compensa para que el daño final sea justo el que se quiere.
+    let m = AttackModule::power_mul_status(a.module_accessor);
+    let ratio = if m > 1.0 && m <= 1.5 { ((m - 1.0) / 0.4).min(1.0) } else { 0.0 };
+    let dmg = (FSMASH_MIN + (FSMASH_MAX - FSMASH_MIN) * ratio) / m.max(1.0);
+    if macros::is_excute(a) {
+        // Timmy cerca y Tommy más lejos
+        Hit::new(0, "top", dmg, 361, 95, 40, 4.2, 0.0, 3.2, 6.5).kick().level(*ATTACK_SOUND_LEVEL_L).go(a);
+        Hit::new(1, "top", dmg, 361, 95, 40, 4.0, 0.0, 3.2, 10.5).kick().level(*ATTACK_SOUND_LEVEL_L).go(a);
+    }
+    wait(a.lua_state_agent, 6.0);
+    clear(a);
+}
+
+// Smash superior: patada al aire, parecida a la de Wolf.
+// Animación de Canela: 70 f; la carga empieza en el frame 6 y el golpe sale en el 11.
+unsafe extern "C" fn tomnook_attackhi4(a: &mut L2CAgentBase) {
+    frame(a.lua_state_agent, 6.0);
+    start_smash_hold(a);
+    frame(a.lua_state_agent, 11.0);
+    if macros::is_excute(a) {
+        // arriba (el fuerte) y adelante
+        Hit::new(0, "top", 15.0, 88, 92, 45, 5.0, 0.0, 9.5, 2.0).kick().level(*ATTACK_SOUND_LEVEL_L).go(a);
+        Hit::new(1, "top", 12.0, 80, 88, 40, 4.6, 0.0, 5.0, 3.5).kick().level(*ATTACK_SOUND_LEVEL_L).go(a);
+    }
+    wait(a.lua_state_agent, 6.0);
+    clear(a);
+}
+
+// Smash inferior: da una vuelta con dos bolsas de bayas, multihit por los dos lados.
+// Animación de Canela: 60 f; la carga empieza en el frame 3 y la vuelta va del 7 al 21.
+unsafe extern "C" fn tomnook_attacklw4(a: &mut L2CAgentBase) {
+    frame(a.lua_state_agent, 3.0);
+    start_smash_hold(a);
+    frame(a.lua_state_agent, 7.0);
+    // cuatro pasadas de 1.8 %, una bolsa por delante y otra por detrás
+    pulse(a, 4, 2.0, &[
+        Hit::new(0, "handl", 1.8, 361, 10, 12, 4.4, 0.0, 0.0, 0.0).bag().lr_pos().no_clang().hitlag(0.7),
+        Hit::new(1, "handr", 1.8, 361, 10, 12, 4.4, 0.0, 0.0, 0.0).bag().lr_pos().no_clang().hitlag(0.7),
+    ]);
+    // remate: 6 % por cada lado, con mucho empuje
+    if macros::is_excute(a) {
+        Hit::new(0, "handl", 6.0, 361, 100, 45, 4.8, 0.0, 0.0, 0.0).bag().lr_pos().level(*ATTACK_SOUND_LEVEL_L).go(a);
+        Hit::new(1, "handr", 6.0, 361, 100, 45, 4.8, 0.0, 0.0, 0.0).bag().lr_pos().level(*ATTACK_SOUND_LEVEL_L).go(a);
+    }
+    wait(a.lua_state_agent, 3.0);
+    clear(a);
+}
+
+pub fn install(agent: &mut smashline::Agent) {
+    agent.acmd("game_attacks4", tomnook_attacks4, Priority::Default);
+    agent.acmd("game_attackhi4", tomnook_attackhi4, Priority::Default);
+    agent.acmd("game_attacklw4", tomnook_attacklw4, Priority::Default);
+}

@@ -1,0 +1,54 @@
+# tomnook_moveset
+
+Plugin Skyline con Smashline 2 para el moveset de Tom Nook. Tom Nook son los slots c08 a c15 de `shizue`; los scripts solo se aplican a esos slots, así que Canela (c00 a c07) no cambia.
+
+## Estado: fase 1 (sin probar en el juego)
+
+Hecho:
+
+- Jab, tilt lateral, tilt inferior, dash attack.
+- Smash lateral, superior e inferior (los tres siguen siendo cargables).
+- Aéreo trasero, superior e inferior.
+- Peso 112, velocidad de carrera 1.35 y velocidad aérea 0.90, solo en los slots 8 a 15.
+
+Se quedan como los de Canela hasta que haya animaciones nuevas: tilt superior, aéreo neutral, aéreo frontal. Faltan agarres, lanzamientos, especiales, Final Smash, provocaciones, entrada y poses de victoria.
+
+Supuestos y cosas por confirmar en el juego:
+
+- El jab es multihit con hitboxes delante de Tom Nook; la animación de Canela es de un solo golpe, así que visualmente no cambia.
+- Dash attack: usa la animación de Canela (deslizarse de panza). El daño sale al azar: 45 % bolsa de bayas (5 %), 30 % cosa chica (3 %), 25 % cosa pesada (8 %). Aún no se ve ningún objeto.
+- Tilt inferior: patada de 5 % más 3 % de la cola, que pega hacia atrás. Los 3 % de la cola son una cifra mía.
+- Smash lateral: 5 % sin cargar y 19 % con la carga completa. Se calcula leyendo el multiplicador de carga del juego; si no funciona, el daño queda entre 5 % y 7 %.
+- Peso y velocidades se cambian con un hook a `get_param_float`; si en el juego no se nota, hay que revisarlo.
+
+## Dónde ajustar números
+
+- `src/tomnook/acmd/ground.rs`: jab, tilts, dash attack.
+- `src/tomnook/acmd/smashes.rs`: los tres smashes (daño del smash lateral en `FSMASH_MIN` y `FSMASH_MAX`).
+- `src/tomnook/acmd/aerials.rs`: aéreos.
+- `src/tomnook/params.rs`: peso y velocidades.
+
+Cada hitbox es una línea: `Hit::new(id, hueso, daño, ángulo, KBG, BKB, tamaño, x, y, z)`, con retoques como `.kick()`, `.bag()`, `.lr_pos()`. Los frames de cada animación de Canela están en `docs/ANIMACIONES_CANELA.md`.
+
+## Compilar con GitHub Actions
+
+1. Crea un repositorio en GitHub y sube el contenido de esta carpeta.
+2. En la pestaña Actions abre "Build plugin" y pulsa Run workflow (también se lanza solo al hacer push a main).
+3. Cuando termine, descarga el artifact `tomnook_moveset`: dentro está `libtomnook_moveset.nro`.
+
+El workflow usa el contenedor `wuboyth/skyline-plugin-builder`, que ya trae el toolchain de Skyline. Si el build da errores, pásamelos tal cual.
+
+## Instalar
+
+Copia `libtomnook_moveset.nro` a la carpeta de plugins de Skyline, junto a ARCropolis y la última versión de Smashline 2:
+
+- Switch con Atmosphère: `sd:/atmosphere/contents/01006A800016E000/romfs/skyline/plugins/`
+- Ryujinx: clic derecho en el juego, Open Mods Directory, y de ahí `contents/01006A800016E000/romfs/skyline/plugins/`
+
+Los plugins de Skyline no funcionan en yuzu ni, probablemente, en sus derivados.
+
+## Estructura
+
+- `src/lib.rs`: punto de entrada del plugin.
+- `src/tomnook/mod.rs`: crea el agente `shizue` limitado a los slots 8 a 15 (`set_costume`).
+- `src/tomnook/acmd.rs`: utilidades para crear hitboxes y las funciones `install`.

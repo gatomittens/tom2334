@@ -1,0 +1,24 @@
+name: Build plugin
+
+on:
+  push:
+    branches: [ main, master ]
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    container:
+      image: wuboyth/skyline-plugin-builder:latest
+    steps:
+      - uses: actions/checkout@v6
+      - name: Build NRO
+        run: cargo skyline build --release
+        env:
+          HOME: /root
+      - name: Upload plugin
+        uses: actions/upload-artifact@v7
+        with:
+          name: tomnook_moveset
+          path: target/aarch64-skyline-switch/release/libtomnook_moveset.nro
+          if-no-files-found: error

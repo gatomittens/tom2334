@@ -1,0 +1,156 @@
+# Animaciones base de Canela (shizue c00) y scripts que las controlan
+
+Fuente: `motion/body/c00` y su `motion_list.bin` (vanilla). Tom Nook (slots 8 a 15) hereda todo esto por `share-to-added`, así que cada fila es un script que se puede reemplazar con Smashline filtrando `set_costume(8..=15)`.
+
+- **Frames**: cantidad de cuadros de la animación (el último índice es frames-1). Los scripts ACMD corren con `frame(lua_state, N)` sobre ese mismo contador.
+- **Scripts**: cada fila tiene cuatro con el mismo nombre base: `game_X` (hitboxes), `effect_X`, `sound_X` y `expression_X`. Se verificó que ninguna fila rompe esa regla.
+- **Motion kind**: nombre que usan los status scripts en `MotionModule::change_motion`. Va con `?` si no se pudo resolver el hash.
+- El nombre del script manda sobre el del archivo: a veces no coinciden (ver notas).
+
+## Normales y aéreos
+
+| Archivo | Motion kind | Script `game_` | Frames |
+|---|---|---|---|
+| `c00attack11.nuanmb` | attack_11 | `game_attack11` | 40 |
+| `c00attackdash.nuanmb` | attack_dash | `game_attackdash` | 60 |
+| `c01attacks3s.nuanmb` | attack_s3_s | `game_attacks3` | 49 |
+| `c02attackhi3.nuanmb` | attack_hi3 | `game_attackhi3` | 55 |
+| `c02attacklw3.nuanmb` | attack_lw3 | `game_attacklw3` | 52 |
+| `c03attacks4charge.nuanmb` | attack_s4_hold | `game_attacks4charge` | 61 |
+| `c03attacks4s.nuanmb` | attack_s4_s | `game_attacks4` | 65 |
+| `c04attackhi4.nuanmb` | attack_hi4 | `game_attackhi4` | 70 |
+| `c04attackhi4charge.nuanmb` | attack_hi4_hold | `game_attackhi4charge` | 61 |
+| `c04attacklw4.nuanmb` | attack_lw4 | `game_attacklw4` | 60 |
+| `c04attacklw4charge.nuanmb` | attack_lw4_hold | `game_attacklw4charge` | 61 |
+| `c05attackairb.nuanmb` | attack_air_b | `game_attackairb` | 55 |
+| `c05attackairf.nuanmb` | attack_air_f | `game_attackairf` | 58 |
+| `c05attackairhi.nuanmb` | attack_air_hi | `game_attackairhi` | 58 |
+| `c05attackairlw.nuanmb` | attack_air_lw | `game_attackairlw` | 60 |
+| `c05attackairn.nuanmb` | attack_air_n | `game_attackairn` | 59 |
+| `c05landingairb.nuanmb` | landing_air_b | `game_landingairb` | 40 |
+| `c05landingairf.nuanmb` | landing_air_f | `game_landingairf` | 40 |
+| `c05landingairhi.nuanmb` | landing_air_hi | `game_landingairhi` | 45 |
+| `c05landingairlw.nuanmb` | landing_air_lw | `game_landingairlw` | 47 |
+| `c05landingairn.nuanmb` | landing_air_n | `game_landingairn` | 90 |
+
+## Agarres y lanzamientos
+
+| Archivo | Motion kind | Script `game_` | Frames |
+|---|---|---|---|
+| `e00catch.nuanmb` | catch | `game_catch` | 70 |
+| `e00catchattack.nuanmb` | catch_attack | `game_catchattack` | 30 |
+| `e00catchcut.nuanmb` | catch_cut | `game_catchcut` | 38 |
+| `e00catchdash.nuanmb` | catch_dash | `game_catchdash` | 66 |
+| `e00catchpull.nuanmb` | catch_pull | `game_catchpull` | 21 |
+| `e00catchturn.nuanmb` | catch_turn | `game_catchturn` | 63 |
+| `e00catchwait.nuanmb` | catch_wait | `game_catchwait` | 66 |
+| `e01throwb.nuanmb` | throw_b | `game_throwb` | 62 |
+| `e01throwf.nuanmb` | throw_f | `game_throwf` | 56 |
+| `e01throwhi.nuanmb` | throw_hi | `game_throwhi` | 72 |
+| `e01throwlw.nuanmb` | throw_lw | `game_throwlw` | 50 |
+| `e02capturedamagehi.nuanmb` | capture_damage_hi | `game_capturedamagehi` | 21 |
+| `e02capturepulledhi.nuanmb` | capture_pulled_hi | `game_capturepulledhi` | 20 |
+| `e02capturewaithi.nuanmb` | capture_wait_hi | `game_capturewaithi` | 51 |
+| `e03capturecut.nuanmb` | capture_cut | `game_capturecut` | 41 |
+| `e03capturedamagelw.nuanmb` | capture_damage_lw | `game_capturedamagelw` | 21 |
+| `e03capturejump.nuanmb` | capture_jump | `game_capturejump` | 51 |
+| `e03capturepulledlw.nuanmb` | capture_pulled_lw | `game_capturepulledlw` | 20 |
+| `e03capturewaitlw.nuanmb` | capture_wait_lw | `game_capturewaitlw` | 51 |
+
+## Especiales y Smash final
+
+| Archivo | Motion kind | Script `game_` | Frames |
+|---|---|---|---|
+| `d00specialairn.nuanmb` | special_air_n | `game_specialairn` | 48 |
+| `d00specialairnfailure.nuanmb` | special_air_n_failure | `game_specialairnfailure` | 42 |
+| `d00specialairnfire.nuanmb` | special_air_n_fire | `game_specialairnfire` | 36 |
+| `d00specialairnhand.nuanmb` | special_air_n_hand | `game_specialairnhand` | 38 |
+| `d00specialairntake.nuanmb` | special_air_n_take | `game_specialairntake` | 34 |
+| `d00specialairnuse.nuanmb` | special_air_n_use | `game_specialairnuse` | 48 |
+| `d00specialairnuse2.nuanmb` | special_air_n_use_2 | `game_specialairnuse2` | 55 |
+| `d00specialn.nuanmb` | special_n | `game_specialn` | 48 |
+| `d00specialnfailure.nuanmb` | special_n_failure | `game_specialnfailure` | 42 |
+| `d00specialnfire.nuanmb` | special_n_fire | `game_specialnfire` | 36 |
+| `d00specialnhand.nuanmb` | special_n_hand | `game_specialnhand` | 38 |
+| `d00specialntake.nuanmb` | special_n_take | `game_specialntake` | 34 |
+| `d00specialnuse.nuanmb` | special_n_use | `game_specialnuse` | 48 |
+| `d00specialnuse2.nuanmb` | special_n_use_2 | `game_specialnuse2` | 55 |
+| `d01specialairscatchwait.nuanmb` | special_air_s_catch_wait | `game_specialairscatchwait` | 31 |
+| `d01specialairscut.nuanmb` | special_air_s_cut | `game_specialairscut` | 42 |
+| `d01specialairsend.nuanmb` | special_air_s_end | `game_specialairsend` | 35 |
+| `d01specialairshit.nuanmb` | ? | sin nombre, hash `0x14c93da6e9` | 16 |
+| `d01specialairshitreel.nuanmb` | special_air_s_hit_reel | `game_specialairshitreel` | 9 |
+| `d01specialairsitem.nuanmb` | special_air_s_item | `game_specialairsitem` | 25 |
+| `d01specialairsreel.nuanmb` | special_air_s_reel | `game_specialairsreel` | 16 |
+| `d01specialairsreelhi.nuanmb` | special_air_s_reel_hi | sin script | 16 |
+| `d01specialairsreellw.nuanmb` | special_air_s_reel_lw | sin script | 16 |
+| `d01specialairsstart.nuanmb` | ? | `game_specialairsstart` | 50 |
+| `d01specialairsthrowb.nuanmb` | special_air_s_throw_b | `game_specialairsthrowb` | 56 |
+| `d01specialairsthrowf.nuanmb` | special_air_s_throw_f | `game_specialairsthrowf` | 59 |
+| `d01specialairsthrowhi.nuanmb` | special_air_s_throw_hi | `game_specialairsthrowhi` | 72 |
+| `d01specialairsthrowlw.nuanmb` | special_air_s_throw_lw | `game_specialairsthrowlw` | 50 |
+| `d01specialscatchwait.nuanmb` | special_s_catch_wait | `game_specialscatchwait` | 31 |
+| `d01specialscut.nuanmb` | special_s_cut | `game_specialscut` | 42 |
+| `d01specialsend.nuanmb` | special_s_end | `game_specialsend` | 35 |
+| `d01specialshit.nuanmb` | ? | sin nombre, hash `0x11cceeb415` | 16 |
+| `d01specialshitreel.nuanmb` | special_s_hit_reel | `game_specialshitreel` | 9 |
+| `d01specialsitem.nuanmb` | special_s_item | `game_specialsitem` | 25 |
+| `d01specialsreel.nuanmb` | special_s_reel | `game_specialsreel` | 16 |
+| `d01specialsreelhi.nuanmb` | special_s_reel_hi | sin script | 16 |
+| `d01specialsreellw.nuanmb` | special_s_reel_lw | sin script | 16 |
+| `d01specialsstart.nuanmb` | ? | `game_specialsstart` | 50 |
+| `d01specialsthrowb.nuanmb` | special_s_throw_b | `game_specialsthrowb` | 56 |
+| `d01specialsthrowf.nuanmb` | special_s_throw_f | `game_specialsthrowf` | 59 |
+| `d01specialsthrowhi.nuanmb` | special_s_throw_hi | `game_specialsthrowhi` | 72 |
+| `d01specialsthrowlw.nuanmb` | special_s_throw_lw | `game_specialsthrowlw` | 50 |
+| `d02specialairhi.nuanmb` | special_air_hi | `game_specialairhi` | 21 |
+| `d02specialairhidetach.nuanmb` | special_air_hi_detach | `game_specialairhidetach` | 21 |
+| `d02specialairhiend.nuanmb` | special_air_hi_end | `game_specialairhiend` | 21 |
+| `d02specialairhiflap2.nuanmb` | special_air_hi_flap1 | `game_specialairhiflap1` | 16 |
+| `d02specialairhilanding2.nuanmb` | special_air_hi_landing1 | `game_specialairhilanding1` | 31 |
+| `d02specialairhiwait2.nuanmb` | special_air_hi_wait1 | `game_specialairhiwait1` | 61 |
+| `d02specialhi.nuanmb` | special_hi | `game_specialhi` | 21 |
+| `d03specialairlwfailure.nuanmb` | special_air_lw_failure | `game_specialairlwfailure` | 63 |
+| `d03specialairlwfire.nuanmb` | special_air_lw_fire | `game_specialairlwfire` | 51 |
+| `d03speciallwfailure.nuanmb` | special_lw_failure | `game_speciallwfailure` | 64 |
+| `d03speciallwfire.nuanmb` | special_lw_fire | `game_speciallwfire` | 51 |
+| `d03speciallwset.nuanmb` | special_lw_set | `game_speciallwset` | 58 |
+| `d04finalaircheerr.nuanmb` | final_air_cheer_l | `game_finalaircheerl` | 155 |
+| `d04finalairendr.nuanmb` | final_air_end_l | `game_finalairendl` | 54 |
+| `d04finalairhappyr.nuanmb` | final_air_happy_l | `game_finalairhappyl` | 85 |
+| `d04finalairmoneyr.nuanmb` | final_air_money_l | `game_finalairmoneyl` | 40 |
+| `d04finalairr.nuanmb` | final_air_l | `game_finalairl` | 16 |
+| `d04finalairsurpriser.nuanmb` | final_air_surprise_l | `game_finalairsurprisel` | 20 |
+| `d04finalcheerr.nuanmb` | final_cheer_l | `game_finalcheerl` | 155 |
+| `d04finalendr.nuanmb` | final_end_l | `game_finalendl` | 100 |
+| `d04finalhappyr.nuanmb` | final_happy_l | `game_finalhappyl` | 85 |
+| `d04finalmoneyr.nuanmb` | final_money_l | `game_finalmoneyl` | 40 |
+| `d04finalr.nuanmb` | final_l | `game_finall` | 16 |
+| `d04finalsurpriser.nuanmb` | final_surprise_l | `game_finalsurprisel` | 20 |
+
+## Entrada, burlas y victoria
+
+| Archivo | Motion kind | Script `game_` | Frames |
+|---|---|---|---|
+| `j00entryl.nuanmb` | entry_l | `game_entryl` | 120 |
+| `j00entryr.nuanmb` | entry_r | `game_entryr` | 120 |
+| `j01appealhir.nuanmb` | appeal_hi_r | `game_appealhir` | 75 |
+| `j01appeallwr.nuanmb` | appeal_lw_r | `game_appeallwr` | 110 |
+| `j01appealsr.nuanmb` | appeal_s_r | `game_appealsr` | 65 |
+| `j02lose.nuanmb` | lose | `game_lose` | 121 |
+| `j02win1.nuanmb` | win_1 | `game_win1` | 131 |
+| `j02win1wait.nuanmb` | win_1_wait | `game_win1wait` | 61 |
+| `j02win2.nuanmb` | win_2 | `game_win2` | 141 |
+| `j02win2wait.nuanmb` | win_2_wait | `game_win2wait` | 91 |
+| `j02win3.nuanmb` | win_3 | `game_win3` | 131 |
+| `j02win3wait.nuanmb` | win_3_wait | `game_win3wait` | 91 |
+
+## Notas que afectan al diseño
+
+- El jab es un solo golpe (`attack_11`, 40 f). No existen `attack12`, `attack13` ni `attack100`: un jab de varios golpes necesita animaciones y motion kinds nuevos en `motion_list.bin`.
+- Hay una sola animación para el tilt lateral (`attacks3s`) y una para el smash lateral (`attacks4s`): no hay variantes hacia arriba o abajo, así que esos dos no se pueden angular sin agregarlas.
+- Los tres smash tienen animación de carga aparte (motion kinds `attack_s4_hold`, `attack_hi4_hold`, `attack_lw4_hold`) con scripts `game_attacks4charge`, `game_attackhi4charge` y `game_attacklw4charge`.
+- Smash final: los archivos terminan en `r` pero los scripts y motion kinds terminan en `l` (`game_finall`, `game_finalcheerl`, `game_finalendl`, `game_finalhappyl`, `game_finalmoneyl`, `game_finalsurprisel` y sus versiones `air`).
+- Globo (`specialhi` aéreo): los archivos `...flap2`, `...landing2` y `...wait2` los usan los scripts `...flap1`, `...landing1` y `...wait1`.
+- Caña de pescar: `specialsreelhi` y `specialsreellw` (y las aéreas) tienen el script vacío `game_`. Los scripts de `specialshit` y `specialairshit` siguen sin nombre; con el hash de la tabla se pueden reemplazar igual (Smashline acepta el hash como `u64` en lugar del nombre).
+- Se dejaron fuera `d05specialsthrown*` y `e01thrown*`: son animaciones de Isabelle cuando la lanzan a ella, no ataques propios.
