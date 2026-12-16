@@ -57,6 +57,21 @@ Fuente: `motion/body/c00` y su `motion_list.bin` (vanilla). Tom Nook (slots 8 a 
 | `e03capturepulledlw.nuanmb` | capture_pulled_lw | `game_capturepulledlw` | 20 |
 | `e03capturewaitlw.nuanmb` | capture_wait_lw | `game_capturewaitlw` | 51 |
 
+### Frames que usa la fase 2
+
+El frame es el del script (`frame(N)`). Los de los lanzamientos coinciden con los datos de frames de Isabelle (SmashWiki y ultimateframedata) y con el hueso `Throw` de la animación, que es el que lleva al rival y queda quieto desde el frame en que lo sueltan.
+
+| Movimiento | Frame | Qué pasa |
+|---|---|---|
+| Agarre parado | 14 a 16 | cajas de agarre y área para recoger objetos; la red se guarda en el 43 |
+| Agarre corriendo | 15 a 17 | igual |
+| Agarre dándose vuelta | 17 a 19 | igual, hacia atrás |
+| Golpe de agarre | 5 | pico de movimiento de la animación (cola, cabeza y busto) |
+| Lanzamiento delantero | 15 | suelta al rival; la patada pega en el 13 y el 14 |
+| Lanzamiento trasero | 14 | suelta al rival; en el 15 se da vuelta (`REVERSE_LR`) |
+| Lanzamiento hacia arriba | 20 | suelta al rival |
+| Lanzamiento hacia abajo | 18 | suelta al rival; el primer golpe contra el piso va en el 16 |
+
 ## Especiales y Smash final
 
 | Archivo | Motion kind | Script `game_` | Frames |

@@ -1,6 +1,7 @@
 use super::*;
 
 mod aerials;
+mod grabs;
 mod ground;
 mod smashes;
 
@@ -148,4 +149,5 @@ pub fn install(agent: &mut smashline::Agent) {
     ground::install(agent);
     smashes::install(agent);
     aerials::install(agent);
+    grabs::install(agent);
 }
