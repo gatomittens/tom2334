@@ -4,6 +4,7 @@ mod aerials;
 mod grabs;
 mod ground;
 mod smashes;
+mod specials;
 
 // ---------------------------------------------------------------------------
 // Ayudas compartidas por todos los scripts de ataque.
@@ -150,4 +151,5 @@ pub fn install(agent: &mut smashline::Agent) {
     smashes::install(agent);
     aerials::install(agent);
     grabs::install(agent);
+    specials::install(agent);
 }

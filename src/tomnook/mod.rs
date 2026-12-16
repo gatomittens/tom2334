@@ -17,13 +17,17 @@ use {
 };
 
 mod acmd;
+mod lloid;
 mod params;
+mod status;
 
 pub fn install() {
     let agent = &mut smashline::Agent::new("shizue");
     agent.set_costume((8..=15).collect());
     acmd::install(agent);
+    status::install(agent);
     agent.install();
 
+    lloid::install();
     params::install();
 }

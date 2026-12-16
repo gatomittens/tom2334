@@ -44,6 +44,50 @@ pub unsafe fn get_param_float_replace(
     }
 }
 
+// ---------------------------------------------------------------------------
+// Duración de la trampa del especial abajo.
+//
+// El Lloid lee cuánto dura (`erase_time`, en frames) de los parámetros de Canela, que Tom Nook
+// comparte. Cuando el Lloid es de un Tom Nook, se le responde 304 frames = 5.07 s a 60 fps.
+// ---------------------------------------------------------------------------
+const TRAP_PARAM_HASH: u64 = hash40("param_clayrocket");
+const TRAP_ERASE_TIME_HASH: u64 = hash40("erase_time");
+const TRAP_LIFETIME: i32 = 304;
+
+/// ¿Es este Lloid la trampa de un Tom Nook? Se mira de quién es la trampa.
+unsafe fn is_tom_nook_trap(boma: &mut BattleObjectModuleAccessor) -> bool {
+    if utility::get_category(boma) != *BATTLE_OBJECT_CATEGORY_WEAPON
+        || utility::get_kind(boma) != *WEAPON_KIND_SHIZUE_CLAYROCKET
+    {
+        return false;
+    }
+    let owner_id = WorkModule::get_int(boma, *WEAPON_INSTANCE_WORK_ID_INT_LINK_OWNER) as u32;
+    if !sv_battle_object::is_active(owner_id) {
+        return false;
+    }
+    let owner = sv_battle_object::module_accessor(owner_id);
+    !owner.is_null() && is_tom_nook(&mut *owner)
+}
+
+#[skyline::hook(replace = WorkModule::get_param_int)]
+pub unsafe fn get_param_int_replace(
+    module_accessor: &mut BattleObjectModuleAccessor,
+    param_type: u64,
+    param_hash: u64,
+) -> i32 {
+    let ret = original!()(module_accessor, param_type, param_hash);
+    // Igual que arriba: se llama muchísimas veces, así que lo barato primero.
+    if param_type != TRAP_PARAM_HASH || param_hash != TRAP_ERASE_TIME_HASH {
+        return ret;
+    }
+    if is_tom_nook_trap(module_accessor) {
+        TRAP_LIFETIME
+    } else {
+        ret
+    }
+}
+
 pub fn install() {
     skyline::install_hook!(get_param_float_replace);
+    skyline::install_hook!(get_param_int_replace);
 }

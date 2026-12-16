@@ -5,7 +5,8 @@ Plugin Skyline con Smashline 2 para el moveset de Tom Nook. Tom Nook son los slo
 ## Estado
 
 - Fase 1 (normales, smashes, aéreos y parámetros): probada en Eden, funciona.
-- Fase 2 (agarres, golpe de agarre y lanzamientos): hecha, sin probar en el juego.
+- Fase 2 (agarres, golpe de agarre y lanzamientos): probada en Eden, funciona.
+- Fase 3a (especial neutro y especial abajo): hecha, sin probar en el juego.
 
 Hecho:
 
@@ -15,8 +16,18 @@ Hecho:
 - Peso 112, velocidad de carrera 1.35 y velocidad aérea 0.90, solo en los slots 8 a 15.
 - Agarre parado, corriendo y dándose vuelta, con más alcance que el de Canela.
 - Golpe de agarre con la bolsa de bayas y los cuatro lanzamientos.
+- Especial neutro: lanza una bolsa de bayas con daño al azar.
+- Especial abajo: trampa enterrada que entierra al rival, y desaparece sola a los 5.07 s.
 
-Se quedan como los de Canela hasta que haya animaciones nuevas: tilt superior, aéreo neutral, aéreo frontal. Faltan especiales, Final Smash, provocaciones, entrada y poses de victoria.
+Se quedan como los de Canela hasta que haya animaciones nuevas: tilt superior, aéreo neutral, aéreo frontal. Faltan el especial lateral y el especial arriba (fase 3b), Final Smash, provocaciones, entrada y poses de victoria.
+
+Supuestos de la fase 3a (tus números no cubrían estos; todos están arriba de `acmd/specials.rs`, `lloid.rs` y `params.rs`):
+
+- Especial neutro: usa la animación de lanzar de Canela (36 f), preparada más lenta (velocidad 0.6) porque Tom Nook es pesado; la mano suelta la bolsa en el frame 6 de la animación. La bolsa no es un proyectil de verdad sino un hitbox que avanza 2 unidades por frame en arco, 24 frames (alcance de unas 54 unidades), y desaparece al pegarle a algo o a un escudo. Por eso no se ve la bolsa volando.
+- Daño al azar de la bolsa: 45 % de las veces 3 %, 30 % 6 %, 17 % 10 % y 8 % 14 %. Todos con empuje fijo (30, 40, 50 y 60), que no crece con el porcentaje del rival, así que no mata.
+- Especial abajo: usa el Lloid de Canela tal cual (animación, modelo y disparo automático cuando alguien lo pisa o cuando vuelves a pulsar el especial abajo). Lo que cambia es el golpe: 8 %, y el rival que está en el piso queda enterrado (el mismo efecto que el cabezazo de Donkey Kong); el que está en el aire sale lanzado hacia arriba. Al pegar, la trampa desaparece sin explotar.
+- La trampa dura 304 frames (5.07 s a 60 fps). Se cambia con un hook a `get_param_int`; si en el juego dura unos 10 s como la de Canela, el hook no tomó y hay que revisarlo.
+- El efecto de enterrar solo funciona con rivales en el piso y puede fallar con porcentajes muy altos, como pasa con el cabezazo de Donkey Kong.
 
 Supuestos de la fase 2 (no hay números tuyos para estos, así que son míos; todos están arriba de `grabs.rs`):
 
@@ -43,7 +54,9 @@ Supuestos de la fase 1 y cosas por confirmar en el juego:
 - `src/tomnook/acmd/smashes.rs`: los tres smashes (daño del smash lateral en `FSMASH_MIN` y `FSMASH_MAX`).
 - `src/tomnook/acmd/aerials.rs`: aéreos.
 - `src/tomnook/acmd/grabs.rs`: agarres, golpe de agarre y lanzamientos (alcance, daños y empuje arriba del archivo).
-- `src/tomnook/params.rs`: peso y velocidades.
+- `src/tomnook/acmd/specials.rs`: especial neutro (frame de soltar, alcance, arco y la tabla de daños al azar).
+- `src/tomnook/lloid.rs`: especial abajo (daño, tamaño y ángulo del golpe de la trampa).
+- `src/tomnook/params.rs`: peso, velocidades y duración de la trampa.
 
 Cada hitbox es una línea: `Hit::new(id, hueso, daño, ángulo, KBG, BKB, tamaño, x, y, z)`, con retoques como `.kick()`, `.bag()`, `.lr_pos()`. Los frames de cada animación de Canela están en `docs/ANIMACIONES_CANELA.md`.
 
@@ -69,3 +82,9 @@ Los plugins de Skyline funcionan en una Switch real, en Ryujinx y en Eden (proba
 - `src/lib.rs`: punto de entrada del plugin.
 - `src/tomnook/mod.rs`: crea el agente `shizue` limitado a los slots 8 a 15 (`set_costume`).
 - `src/tomnook/acmd.rs`: utilidades para crear hitboxes y las funciones `install`.
+- `src/tomnook/status.rs`: el estado propio del especial neutro (reproduce la animación y decide cuándo termina).
+- `src/tomnook/lloid.rs`: el agente del arma `shizue_clayrocket` (la trampa), también limitado a los slots 8 a 15.
+
+## Créditos
+
+El código de este plugin está escrito para este proyecto. Para los nombres de funciones y constantes del juego, y para ver cómo se arman los estados y las armas con Smashline, se consultaron como referencia `skyline-smash`, `Smashline` y HewDraw Remix (licencia AGPL-3.0). Los pasos de los agarres (cajas de agarre, área de objetos y marca de `CATCH_WAIT`) siguen el mismo orden que el juego original, que es el que también se ve en HewDraw Remix. Si algún día publicas este plugin, revisa ese punto.
