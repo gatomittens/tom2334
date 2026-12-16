@@ -7,6 +7,7 @@ Plugin Skyline con Smashline 2 para el moveset de Tom Nook. Tom Nook son los slo
 - Fase 1 (normales, smashes, aéreos y parámetros): probada en Eden, funciona.
 - Fase 2 (agarres, golpe de agarre y lanzamientos): probada en Eden, funciona.
 - Fase 3a (especial neutro y especial abajo): hecha, sin probar en el juego.
+- Fase 3b (especial arriba, especial lateral y el objeto del jab): hecha, sin probar en el juego.
 
 Hecho:
 
@@ -18,8 +19,17 @@ Hecho:
 - Golpe de agarre con la bolsa de bayas y los cuatro lanzamientos.
 - Especial neutro: lanza una bolsa de bayas con daño al azar.
 - Especial abajo: trampa enterrada que entierra al rival, y desaparece sola a los 5.07 s.
+- Especial arriba: la caña de pescar de Canela como gancho al borde, con un salto al lanzar.
+- Especial lateral: Tom Nook silba y llama a Canela, que hace su dash attack.
+- Jab: la bolsa de bayas aparece en la mano (es el objeto que en Canela es el martillo).
 
-Se quedan como los de Canela hasta que haya animaciones nuevas: tilt superior, aéreo neutral, aéreo frontal. Faltan el especial lateral y el especial arriba (fase 3b), Final Smash, provocaciones, entrada y poses de victoria.
+Se quedan como los de Canela hasta que haya animaciones nuevas: tilt superior, aéreo neutral, aéreo frontal. Faltan Final Smash, provocaciones, entrada y poses de victoria, y que se vea a Canela de verdad en el especial lateral.
+
+Supuestos de la fase 3b (todos son míos; las constantes están arriba de `status.rs` y `acmd/specials.rs`):
+
+- Especial arriba: es la caña de Canela tal cual (hilo, anzuelo, pescar rivales). El estado de arriba solo pasa al del especial lateral con una marca puesta, y este corre la caña original. En el aire, Tom Nook salta mientras lanza (sube 16 unidades y avanza 6 entre los frames 2 y 22 de la animación, y sigue subiendo 5 y avanzando 6 hasta el 40), y el gancho puede agarrar un borde del frame 22 al 40 (Canela solo del 22 al 24). El alcance del lazo en sí es el de Canela: el juego lo toma de sus datos, así que más alcance y altura salen del salto y de la ventana más larga, no de un lazo más grande. Solo se puede usar una vez por tiempo en el aire (se recupera al tocar el piso, agarrar un borde o recibir un golpe). En el piso es la caña normal, sin salto.
+- Especial lateral: Tom Nook silba (la animación del smash arriba de Canela, hasta el frame 30 a velocidad 1.3, sin golpes) y después hace el dash attack de Canela (tirarse de panza, 60 f): avanza unas 36 unidades frenando, con golpes de 11 % (frames 6 a 18) y 7 % (18 a 30) con la cabeza, el pecho y la cintura, ángulo 361. En el aire flota durante todo el movimiento y solo se puede usar una vez por tiempo en el aire. Todavía no hay una Canela que se vea: lo hace el propio Tom Nook con su cuerpo.
+- Jab: la bolsa aparece al empezar y se va en el frame 30, igual que el martillo de Canela.
 
 Supuestos de la fase 3a (tus números no cubrían estos; todos están arriba de `acmd/specials.rs`, `lloid.rs` y `params.rs`):
 
@@ -54,7 +64,7 @@ Supuestos de la fase 1 y cosas por confirmar en el juego:
 - `src/tomnook/acmd/smashes.rs`: los tres smashes (daño del smash lateral en `FSMASH_MIN` y `FSMASH_MAX`).
 - `src/tomnook/acmd/aerials.rs`: aéreos.
 - `src/tomnook/acmd/grabs.rs`: agarres, golpe de agarre y lanzamientos (alcance, daños y empuje arriba del archivo).
-- `src/tomnook/acmd/specials.rs`: especial neutro (frame de soltar, alcance, arco y la tabla de daños al azar).
+- `src/tomnook/acmd/specials.rs`: especial neutro (frame de soltar, alcance, arco y la tabla de daños al azar) y los golpes del dash de Canela del especial lateral.
 - `src/tomnook/lloid.rs`: especial abajo (daño, tamaño y ángulo del golpe de la trampa).
 - `src/tomnook/params.rs`: peso, velocidades y duración de la trampa.
 
@@ -82,7 +92,7 @@ Los plugins de Skyline funcionan en una Switch real, en Ryujinx y en Eden (proba
 - `src/lib.rs`: punto de entrada del plugin.
 - `src/tomnook/mod.rs`: crea el agente `shizue` limitado a los slots 8 a 15 (`set_costume`).
 - `src/tomnook/acmd.rs`: utilidades para crear hitboxes y las funciones `install`.
-- `src/tomnook/status.rs`: el estado propio del especial neutro (reproduce la animación y decide cuándo termina).
+- `src/tomnook/status.rs`: los estados propios: especial neutro (reproduce la animación y decide cuándo termina), especial lateral (silbato y dash de Canela), especial arriba (caña de Canela con el salto y la ventana del gancho) y el callback por frame que limpia las marcas.
 - `src/tomnook/lloid.rs`: el agente del arma `shizue_clayrocket` (la trampa), también limitado a los slots 8 a 15.
 
 ## Créditos

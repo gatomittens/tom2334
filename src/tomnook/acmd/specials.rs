@@ -114,6 +114,39 @@ unsafe extern "C" fn tomnook_specialairnfire(a: &mut L2CAgentBase) {
     bag_script(a);
 }
 
+// ---------------------------------------------------------------------------
+// Especial lateral: Canela hace su dash attack (el estado está en `status.rs`).
+//
+// Se tira de panza hacia adelante: la animación (60 f) tiene el cuerpo horizontal entre los
+// frames 10 y 30. Golpea con la cabeza, el pecho y la cintura: fuerte al empezar (11 %) y más
+// débil cuando ya viene deslizándose (7 %). Ambos mandan al rival hacia adelante y un poco arriba.
+// ---------------------------------------------------------------------------
+
+const CANELA_DASH_EARLY: f32 = 11.0;
+const CANELA_DASH_LATE: f32 = 7.0;
+/// Frame del dash en que sale el golpe fuerte y en que cambia al débil.
+const CANELA_DASH_START: f32 = 6.0;
+const CANELA_DASH_SWITCH: f32 = 18.0;
+const CANELA_DASH_END: f32 = 30.0;
+
+/// Los tres hitboxes del cuerpo con el daño y el empuje dados.
+unsafe fn canela_dash_hits(a: &mut L2CAgentBase, dmg: f32, kbg: i32, bkb: i32) {
+    if macros::is_excute(a) {
+        Hit::new(0, "head", dmg, 361, kbg, bkb, 4.4, 0.0, 0.0, 0.0).body().level(*ATTACK_SOUND_LEVEL_L).go(a);
+        Hit::new(1, "bust", dmg, 361, kbg, bkb, 4.8, 0.0, 0.0, 0.0).body().level(*ATTACK_SOUND_LEVEL_L).go(a);
+        Hit::new(2, "waist", dmg, 361, kbg, bkb, 4.6, 0.0, 0.0, 0.0).body().level(*ATTACK_SOUND_LEVEL_L).go(a);
+    }
+}
+
+pub unsafe fn canela_dash_script(a: &mut L2CAgentBase) {
+    frame(a.lua_state_agent, CANELA_DASH_START);
+    canela_dash_hits(a, CANELA_DASH_EARLY, 75, 45);
+    frame(a.lua_state_agent, CANELA_DASH_SWITCH);
+    canela_dash_hits(a, CANELA_DASH_LATE, 60, 30);
+    frame(a.lua_state_agent, CANELA_DASH_END);
+    clear(a);
+}
+
 pub fn install(agent: &mut smashline::Agent) {
     agent.acmd("game_specialnfire", tomnook_specialnfire, Priority::Default);
     agent.acmd("game_specialairnfire", tomnook_specialairnfire, Priority::Default);

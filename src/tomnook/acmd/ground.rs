@@ -2,7 +2,12 @@ use super::*;
 
 // Jab: golpea con la bolsa de bayas. 1 % si conecta una vez, hasta 6 % si conectan todos.
 // Animación de Canela: 40 f; el brazo sale en los frames 1 a 4.
+// La bolsa en la mano es el objeto que en Canela es el martillo: aparece al empezar y se va en el
+// frame 30, como en el original.
 unsafe extern "C" fn tomnook_attack11(a: &mut L2CAgentBase) {
+    if macros::is_excute(a) {
+        ArticleModule::generate_article(a.module_accessor, *FIGHTER_SHIZUE_GENERATE_ARTICLE_PICOPICOHAMMER, false, -1);
+    }
     frame(a.lua_state_agent, 3.0);
     // cuatro golpes de 1 %, con poco empuje para que el rival siga al alcance
     pulse(a, 4, 1.0, &[
@@ -14,6 +19,10 @@ unsafe extern "C" fn tomnook_attack11(a: &mut L2CAgentBase) {
     }
     wait(a.lua_state_agent, 2.0);
     clear(a);
+    frame(a.lua_state_agent, 30.0);
+    if macros::is_excute(a) {
+        ArticleModule::remove_exist(a.module_accessor, *FIGHTER_SHIZUE_GENERATE_ARTICLE_PICOPICOHAMMER, smash::app::ArticleOperationTarget(*ARTICLE_OPE_TARGET_ALL));
+    }
 }
 
 // Tilt lateral: empuja al rival con las dos manos. 3 %.
@@ -44,6 +53,10 @@ unsafe extern "C" fn tomnook_attacklw3(a: &mut L2CAgentBase) {
 // 45 % bolsa de bayas (5 %), 30 % cosa chica de la casa (3 %), 25 % cosa pesada (8 %).
 // Con la animación de Canela (se tira de panza) no se puede ver el objeto; el golpe va con el cuerpo.
 unsafe extern "C" fn tomnook_attackdash(a: &mut L2CAgentBase) {
+    // La misma animación la usa el especial lateral (Canela haciendo su dash): esos golpes son otros.
+    if super::super::status::side_dash_active(a.module_accessor) {
+        return super::specials::canela_dash_script(a);
+    }
     let roll = sv_math::rand(hash40("fighter"), 100);
     let (dmg, kbg, bkb, size) = if roll < 45 {
         (5.0, 60, 40, 3.8)
