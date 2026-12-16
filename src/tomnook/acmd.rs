@@ -4,7 +4,7 @@ mod aerials;
 mod grabs;
 mod ground;
 mod smashes;
-mod specials;
+pub mod specials;
 
 // ---------------------------------------------------------------------------
 // Ayudas compartidas por todos los scripts de ataque.

@@ -1,3 +1,4 @@
+use super::debug::log;
 use super::*;
 
 // ---------------------------------------------------------------------------
@@ -8,14 +9,20 @@ use super::*;
 //    `acmd/specials.rs`; aquí solo se maneja la animación, el movimiento y cuándo termina.
 //  * Especial lateral, en el piso: Tom Nook se lanza hacia adelante con el agarre de carrera del
 //    juego (`CATCH_DASH`). Si agarra al rival, pasa solo al lanzamiento delantero, que aquí es el
-//    empujón (los números están en `acmd/grabs.rs`). En el aire no se puede agarrar, así que ahí
-//    se lanza de panza y el empujón es un golpe normal (`acmd/specials.rs`).
-//  * Especial arriba: la caña de pescar de Canela, que en su juego es el especial lateral, pero
-//    solo como recuperación: no lanza el anzuelo, así que no pesca a nadie. El estado de arriba
-//    salta al estado del especial lateral con una marca puesta y el especial lateral, al ver la
-//    marca, corre la caña original de Canela. Encima de eso hay un salto al lanzar, una ventana más
-//    larga para engancharse al borde y un final propio (`rod_frame`). Al que se cruce con Tom Nook
-//    lo manda hacia arriba un golpe del cuerpo (`acmd/specials.rs`).
+//    empujón (los números están en `acmd/grabs.rs`).
+//  * Especial lateral, en el aire: Tom Nook se lanza de panza, "agarra" al rival (un golpe corto que
+//    lo deja pegado) y, si lo conectó, se deja caer con él dándole un golpe hacia abajo. Si no
+//    conecta, vuelve a caer normal en cuanto termina el lanzamiento (nunca queda en helpless).
+//    Todo el estado corre con contadores propios y un vigilante, para que no pueda quedarse
+//    esperando.
+//  * Especial arriba: la caña de pescar de Canela, que en su juego es el especial lateral, como
+//    recuperación. El estado de arriba salta al estado del especial lateral con una marca puesta y
+//    el especial lateral, al ver la marca, corre la caña original de Canela (con su anzuelo y su
+//    lazo al borde). Encima de eso, en el aire, Tom Nook sale disparado en diagonal hacia arriba
+//    (`rod_frame`) y al que se cruce lo manda hacia arriba un golpe del cuerpo. Al terminar queda en
+//    caída especial (helpless), como cualquier recuperación; un vigilante garantiza que termine.
+//  * Especial abajo: la trampa. El estado es el de Canela; aquí solo se evita que se active a
+//    distancia (`trap_guard`). El resto está en `lloid.rs`.
 //
 // El agente tiene `set_costume(8..=15)`, así que Canela conserva sus estados originales.
 // ---------------------------------------------------------------------------
@@ -63,6 +70,12 @@ unsafe fn is_grounded(boma: *mut BattleObjectModuleAccessor) -> bool {
     StatusModule::situation_kind(boma) == *SITUATION_KIND_GROUND
 }
 
+/// Fija la velocidad de este frame (en el aire el motor del juego se encarga de las colisiones).
+unsafe fn set_speed(boma: *mut BattleObjectModuleAccessor, x: f32, y: f32) {
+    KineticModule::clear_speed_all(boma);
+    KineticModule::add_speed(boma, &Vector3f { x, y, z: 0.0 });
+}
+
 unsafe extern "C" fn special_n_main(fighter: &mut L2CFighterCommon) -> L2CValue {
     let boma = fighter.module_accessor;
     bag_reset(boma);
@@ -101,13 +114,23 @@ unsafe extern "C" fn special_n_main_loop(fighter: &mut L2CFighterCommon) -> L2CV
 
 /// El especial arriba pidió la caña: `special_s_main` la arranca y borra la marca.
 static mut ROD_REQUEST: [bool; 8] = [false; 8];
-/// La caña de este jugador está en marcha (la usa `rod_frame` para el salto, el gancho y el final).
+/// La caña de este jugador está en marcha (la usa `rod_frame`).
 static mut ROD_ACTIVE: [bool; 8] = [false; 8];
 /// Ya usó el especial arriba en este tiempo en el aire. Se recupera al tocar el piso, al agarrar
 /// un borde o al recibir un golpe, como cualquier recuperación.
 static mut ROD_AIR_USED: [bool; 8] = [false; 8];
-/// Último frame de la animación de la caña que vio `rod_frame` (para repartir el salto).
-static mut ROD_LAST_FRAME: [f32; 8] = [0.0; 8];
+/// Frames de juego (sin contar el hitlag) que lleva la caña en sus estados.
+static mut ROD_T: [i32; 8] = [0; 8];
+/// Veces que se revisó la caña (cuenta también el hitlag): el vigilante de emergencia.
+static mut ROD_RAW: [i32; 8] = [0; 8];
+/// Frames que lleva el impulso en el aire; -1 mientras no empieza.
+static mut ROD_DASH: [i32; 8] = [-1; 8];
+/// Frames seguidos que lleva fuera de los estados de la caña.
+static mut ROD_OUT: [i32; 8] = [0; 8];
+/// Estado en el que se prepararon el movimiento libre y los golpes del cuerpo (-1: aún no).
+static mut ROD_SETUP: [i32; 8] = [-1; 8];
+/// El cuerpo está inclinado por la caña (hay que enderezarlo al terminar).
+static mut ROD_TILT: [bool; 8] = [false; 8];
 
 /// Especial lateral en el piso: el agarre de carrera y el empujón siguen en marcha.
 static mut SIDE_LUNGE: [bool; 8] = [false; 8];
@@ -118,11 +141,18 @@ static mut LUNGE_HELD_FRAMES: [u8; 8] = [0; 8];
 
 /// Especial lateral en el aire: Tom Nook se está lanzando de panza.
 static mut SIDE_AIR: [bool; 8] = [false; 8];
-/// Último frame de la animación del lanzamiento en el aire que vio el estado.
-static mut SIDE_LAST_FRAME: [f32; 8] = [0.0; 8];
-/// Ya usó el especial lateral en este tiempo en el aire (flota mientras dura, así que no se puede
-/// repetir hasta tocar el piso).
+/// Ya usó el especial lateral en este tiempo en el aire (una vez hasta tocar el piso).
 static mut SIDE_AIR_USED: [bool; 8] = [false; 8];
+/// En qué parte va el especial lateral aéreo: 0 lanzamiento, 1 agarró (quieto un instante),
+/// 2 cayendo con el rival.
+static mut SIDE_PHASE: [u8; 8] = [0; 8];
+/// Frames de la parte actual (sin contar el hitlag).
+static mut SIDE_T: [i32; 8] = [0; 8];
+/// Veces que corrió el estado (cuenta también el hitlag): el vigilante de emergencia.
+static mut SIDE_RAW: [i32; 8] = [0; 8];
+
+/// Último estado visto de cada jugador y frames vistos, para el registro de diagnóstico.
+static mut LAST_STATUS: [i32; 8] = [-1; 8];
 
 /// `true` mientras dura el especial lateral en el piso (del lanzamiento al empujón). El script del
 /// lanzamiento delantero lo mira para dar el empujón en vez del lanzamiento de siempre, y el del
@@ -132,12 +162,13 @@ pub unsafe fn side_lunge_active(boma: *mut BattleObjectModuleAccessor) -> bool {
 }
 
 /// `true` mientras Tom Nook se lanza de panza en el aire (especial lateral). El script del dash
-/// attack lo mira para crear el golpe del empujón en vez de los del dash attack.
+/// attack lo mira para no crear los golpes del dash attack: aquí los crea el estado.
 pub unsafe fn side_air_active(boma: *mut BattleObjectModuleAccessor) -> bool {
     SIDE_AIR[slot(boma)]
 }
 
-/// Estados de la caña de Canela (el principal y los que le siguen: recoger, pescar, cortar...).
+/// Estados de la caña: el principal, los de Canela (recoger, pescar, cortar...) y los del lazo al
+/// borde del juego. Mientras esté en cualquiera de ellos no se guarda la caña ni el hilo.
 unsafe fn is_rod_status(status: i32) -> bool {
     status == *FIGHTER_STATUS_KIND_SPECIAL_S
         || [
@@ -150,8 +181,27 @@ unsafe fn is_rod_status(status: i32) -> bool {
             *FIGHTER_SHIZUE_STATUS_KIND_SPECIAL_S_THROW,
             *FIGHTER_SHIZUE_STATUS_KIND_SPECIAL_S_PICKUP,
             *FIGHTER_SHIZUE_STATUS_KIND_SPECIAL_S_END,
+            *FIGHTER_STATUS_KIND_AIR_LASSO,
+            *FIGHTER_STATUS_KIND_AIR_LASSO_REACH,
+            *FIGHTER_STATUS_KIND_AIR_LASSO_HANG,
+            *FIGHTER_STATUS_KIND_AIR_LASSO_REWIND,
+            *FIGHTER_STATUS_KIND_AIR_LASSO_FAILURE,
+            *FIGHTER_STATUS_KIND_AIR_LASSO_LANDING,
         ]
         .contains(&status)
+}
+
+/// Estados de la caña en los que Tom Nook se mueve con el impulso y rige el vigilante. En los demás
+/// (el lazo al borde, el anzuelo en un rival, cortar...) el juego se encarga solo.
+unsafe fn is_rod_overlay(status: i32) -> bool {
+    [
+        *FIGHTER_STATUS_KIND_SPECIAL_S,
+        *FIGHTER_SHIZUE_STATUS_KIND_SPECIAL_S_START,
+        *FIGHTER_SHIZUE_STATUS_KIND_SPECIAL_S_REEL,
+        *FIGHTER_SHIZUE_STATUS_KIND_SPECIAL_S_HOOK,
+        *FIGHTER_SHIZUE_STATUS_KIND_SPECIAL_S_END,
+    ]
+    .contains(&status)
 }
 
 /// Estados por los que pasa el especial lateral en el piso: el estado del especial, el agarre de
@@ -191,34 +241,44 @@ unsafe extern "C" fn fizzle_loop(fighter: &mut L2CFighterCommon) -> L2CValue {
 }
 
 // ---------------------------------------------------------------------------
-// Especial arriba: la caña de pescar de Canela, solo para recuperarse.
+// Especial arriba: la caña de pescar de Canela, para recuperarse.
 //
-// La caña es la de Canela (la animación, el palo y el enganche al borde), pero el anzuelo nunca se
-// dispara (el script de la animación no pone la marca de disparo), así que no hay hilo ni forma de
-// pescar a un rival. Lo que cambia se puede ajustar con las constantes de aquí:
-//   * En el aire, Tom Nook salta mientras lanza (sube `ROD_HOP_RISE` y avanza `ROD_HOP_DRIFT`
-//     entre los frames `ROD_HOP_FROM` y `ROD_HOP_TO` de la animación) y sigue subiendo un poco
-//     hasta `ROD_REACH_TO`. Así el borde puede estar más arriba y más lejos que para Canela.
-//   * La ventana en que se puede agarrar un borde dura de `ROD_LASSO_FROM` a `ROD_LASSO_TO`
-//     (en Canela son solo 3 frames).
-//   * El movimiento termina en `ROD_END_FRAME` (la animación de Canela dura 50 f y lo que sigue es
-//     recoger el hilo, que aquí no hay).
-//   * Solo una vez por tiempo en el aire.
-// En el piso es la misma animación, sin salto ni gancho.
+// La caña es la de Canela tal cual: su animación, su anzuelo (que aquí no agarra rivales, ver
+// `rod.rs`) y su lazo al borde, que se engancha si hay un borde al alcance en el momento en que
+// sale el anzuelo. En el aire se le suma un impulso, que se puede ajustar con las constantes de
+// aquí:
+//   * Cuando sale el anzuelo (o, a más tardar, al frame `ROD_DASH_LATEST` del especial) Tom Nook
+//     sale disparado en diagonal hacia arriba durante `ROD_DASH_FRAMES` frames, frenando de a poco.
+//     La velocidad inicial es (`ROD_DASH_X`, `ROD_DASH_Y`) por frame; sumando el frenado recorre
+//     más o menos 42 de ancho y 57 de alto. La palanca lo cambia: hacia adelante / hacia arriba
+//     lo alarga y hacia atrás / hacia abajo lo acorta (`ROD_STEER_X`, `ROD_STEER_Y`).
+//   * Durante el impulso el juego busca un borde para engancharse (de `ROD_LEDGE_FROM` en adelante)
+//     y un golpe del cuerpo manda hacia arriba al rival que se cruce.
+//   * Al terminar (o si algo sale mal, ver los vigilantes) queda en caída especial: helpless.
+// En el piso es la caña de Canela sin impulso.
 // ---------------------------------------------------------------------------
 
 const ROD_MOTION_AIR: &str = "special_air_s_start";
-const ROD_MOTION_GROUND: &str = "special_s_start";
-const ROD_HOP_FROM: f32 = 2.0;
-const ROD_HOP_TO: f32 = 22.0;
-const ROD_HOP_RISE: f32 = 16.0;
-const ROD_HOP_DRIFT: f32 = 6.0;
-const ROD_REACH_TO: f32 = 40.0;
-const ROD_REACH_RISE: f32 = 5.0;
-const ROD_REACH_DRIFT: f32 = 6.0;
-const ROD_LASSO_FROM: f32 = 22.0;
-const ROD_LASSO_TO: f32 = 40.0;
-const ROD_END_FRAME: f32 = 46.0;
+const ROD_DASH_FRAMES: i32 = 30;
+const ROD_DASH_X: f32 = 2.8;
+const ROD_DASH_Y: f32 = 3.8;
+const ROD_STEER_X: f32 = 0.5;
+const ROD_STEER_Y: f32 = 0.3;
+const ROD_DASH_EARLIEST: i32 = 12;
+const ROD_DASH_LATEST: i32 = 44;
+/// Frame de la animación en que el script de Canela suelta el anzuelo.
+const ROD_SHOOT_FRAME: f32 = 25.0;
+/// A partir de qué frame del impulso se busca un borde.
+const ROD_LEDGE_FROM: i32 = 6;
+/// Frames que se queda quieto (todavía buscando borde) al terminar el impulso.
+const ROD_TAIL: i32 = 3;
+/// Cuánto se inclina hacia atrás el cuerpo en el aire (en grados) para que el brazo con la caña
+/// apunte hacia arriba, y en cuántos frames llega. Con 0 no se inclina.
+const ROD_TILT_DEG: f32 = 50.0;
+const ROD_TILT_FRAMES: i32 = 14;
+/// Vigilantes: frames de juego y revisiones máximos en los estados de la caña. Si se pasan, se corta.
+const ROD_MAX_T: i32 = 220;
+const ROD_MAX_RAW: i32 = 360;
 
 /// Estado del especial arriba: no hace nada propio, deja la marca y pasa al estado del especial
 /// lateral, que es donde vive la caña.
@@ -240,10 +300,14 @@ unsafe extern "C" fn to_rod_loop(fighter: &mut L2CFighterCommon) -> L2CValue {
     1.into()
 }
 
-/// Termina la caña: de pie si está en el piso, cayendo si está en el aire.
-unsafe fn rod_finish(fighter: &mut L2CFighterCommon) {
-    let next = if is_grounded(fighter.module_accessor) { *FIGHTER_STATUS_KIND_WAIT } else { *FIGHTER_STATUS_KIND_FALL };
-    fighter.change_status(next.into(), false.into());
+/// Empieza la cuenta de la caña de este jugador.
+unsafe fn rod_begin(s: usize) {
+    ROD_ACTIVE[s] = true;
+    ROD_T[s] = 0;
+    ROD_RAW[s] = 0;
+    ROD_DASH[s] = -1;
+    ROD_OUT[s] = 0;
+    ROD_SETUP[s] = -1;
 }
 
 /// Guarda la caña (y el hilo, si lo hubiera) cuando el movimiento ya terminó o lo cortó un golpe.
@@ -255,72 +319,168 @@ unsafe fn rod_cleanup(boma: *mut BattleObjectModuleAccessor) {
     }
 }
 
-/// Cada frame mientras la caña está en marcha: reparte el salto, mantiene abierta la ventana del
-/// gancho al borde y la termina a tiempo.
-unsafe fn rod_frame(fighter: &mut L2CFighterCommon) {
+/// Inclina el cuerpo hacia atrás `deg` grados (el brazo con la caña sube con él).
+unsafe fn tilt_set(boma: *mut BattleObjectModuleAccessor, s: usize, deg: f32) {
+    PostureModule::set_rot(boma, &Vector3f { x: -deg, y: 0.0, z: 0.0 }, 0);
+    ROD_TILT[s] = true;
+}
+
+/// Endereza el cuerpo si estaba inclinado por la caña.
+unsafe fn tilt_reset(boma: *mut BattleObjectModuleAccessor, s: usize) {
+    if ROD_TILT[s] {
+        PostureModule::set_rot(boma, &Vector3f { x: 0.0, y: 0.0, z: 0.0 }, 0);
+        ROD_TILT[s] = false;
+    }
+}
+
+/// La caña ya terminó del todo: se apaga la cuenta y se guardan la caña y el hilo.
+unsafe fn rod_end(boma: *mut BattleObjectModuleAccessor, s: usize) {
+    log(&format!("jugador {}: caña terminada (T={}, impulso={})", s, ROD_T[s], ROD_DASH[s]));
+    ROD_ACTIVE[s] = false;
+    ROD_T[s] = 0;
+    ROD_RAW[s] = 0;
+    ROD_DASH[s] = -1;
+    ROD_OUT[s] = 0;
+    ROD_SETUP[s] = -1;
+    tilt_reset(boma, s);
+    rod_cleanup(boma);
+}
+
+/// Corta la caña desde aquí: de pie si está en el piso, en caída especial (helpless) en el aire.
+unsafe fn rod_force_exit(fighter: &mut L2CFighterCommon, s: usize, why: &str) {
+    let boma = fighter.module_accessor;
+    AttackModule::clear_all(boma);
+    ROD_SETUP[s] = -1;
+    tilt_reset(boma, s);
+    let next = if is_grounded(boma) { *FIGHTER_STATUS_KIND_WAIT } else { *FIGHTER_STATUS_KIND_FALL_SPECIAL };
+    log(&format!(
+        "jugador {}: caña cortada ({}), T={}, impulso={}, estado {:#x} -> {:#x}",
+        s, why, ROD_T[s], ROD_DASH[s], StatusModule::status_kind(boma), next
+    ));
+    fighter.change_status(next.into(), false.into());
+}
+
+/// Cada frame mientras la caña está en marcha: reparte el impulso en el aire, busca borde y la
+/// termina a tiempo.
+unsafe fn rod_frame(fighter: &mut L2CFighterCommon, status: i32) {
     let boma = fighter.module_accessor;
     let s = slot(boma);
+
+    // El cuerpo solo está inclinado mientras la caña está en el aire y en sus estados principales.
+    if ROD_TILT[s] && !(ROD_ACTIVE[s] && is_rod_overlay(status) && !is_grounded(boma)) {
+        tilt_reset(boma, s);
+    }
     if !ROD_ACTIVE[s] {
         return;
     }
 
-    // Sin anzuelo no hay nada que jalar ni recoger. Si el juego pasó a alguno de los estados que
-    // siguen al disparo, se acaba aquí. No se sabe con seguridad si la animación del lanzamiento corre
-    // en el estado del especial o en el de inicio de la caña, así que valen los dos.
-    let status = StatusModule::status_kind(boma);
-    if status != *FIGHTER_STATUS_KIND_SPECIAL_S && status != *FIGHTER_SHIZUE_STATUS_KIND_SPECIAL_S_START {
-        rod_finish(fighter);
+    // ¿Sigue en algún estado de la caña? Si ya salió (terminó, lo golpearon, agarró un borde...) se
+    // espera unos frames antes de guardar la caña, por si el juego pasa por un estado intermedio.
+    if !is_rod_status(status) {
+        ROD_OUT[s] += 1;
+        if ROD_OUT[s] >= 3 {
+            rod_end(boma, s);
+        }
+        return;
+    }
+    ROD_OUT[s] = 0;
+
+    // Vigilantes (valen en todos los estados de la caña): no puede durar más que esto.
+    ROD_RAW[s] += 1;
+    if ROD_RAW[s] > ROD_MAX_RAW {
+        rod_force_exit(fighter, s, "vigilante de revisiones");
+        return;
+    }
+    // El hitlag no cuenta (el movimiento tampoco avanza).
+    if SlowModule::is_skip(boma) {
+        return;
+    }
+    ROD_T[s] += 1;
+    let t = ROD_T[s];
+    if t > ROD_MAX_T {
+        rod_force_exit(fighter, s, "vigilante de frames");
         return;
     }
 
-    let motion = MotionModule::motion_kind(boma);
-    if motion != hash40(ROD_MOTION_AIR) && motion != hash40(ROD_MOTION_GROUND) {
+    // El lazo al borde, el anzuelo en un rival, cortar...: el juego se encarga solo.
+    if !is_rod_overlay(status) {
         return;
     }
-    let f = MotionModule::frame(boma);
-    if f >= ROD_END_FRAME {
-        rod_finish(fighter);
-        return;
-    }
-    // En el piso no hay salto ni gancho.
+
+    // En el piso es la caña de Canela, sin impulso.
     if is_grounded(boma) {
+        if ROD_DASH[s] >= 0 {
+            rod_force_exit(fighter, s, "aterrizó durante el impulso");
+        }
         return;
     }
 
-    let advance = f - ROD_LAST_FRAME[s];
-    ROD_LAST_FRAME[s] = f;
+    // En el aire el cuerpo se inclina hacia atrás desde que empieza la caña, así el brazo con la
+    // caña apunta hacia arriba.
+    if ROD_TILT_DEG > 0.0 {
+        let k = ((t as f32) / (ROD_TILT_FRAMES as f32)).min(1.0);
+        tilt_set(boma, s, ROD_TILT_DEG * k);
+    }
 
-    // El salto se reparte por frames de animación (no por frames de juego), así que no cambia si
-    // la animación va más lenta o hay hitlag.
-    if advance > 0.0 && advance < 3.0 {
-        let (rise, drift) = if f >= ROD_HOP_FROM && f < ROD_HOP_TO {
-            let span = ROD_HOP_TO - ROD_HOP_FROM;
-            (ROD_HOP_RISE / span, ROD_HOP_DRIFT / span)
-        } else if f >= ROD_HOP_TO && f < ROD_REACH_TO {
-            let span = ROD_REACH_TO - ROD_HOP_TO;
-            (ROD_REACH_RISE / span, ROD_REACH_DRIFT / span)
-        } else {
-            (0.0, 0.0)
-        };
-        if rise != 0.0 || drift != 0.0 {
-            let lr = PostureModule::lr(boma);
-            PostureModule::add_pos(boma, &Vector3f { x: drift * lr * advance, y: rise * advance, z: 0.0 });
+    // El impulso empieza cuando sale el anzuelo.
+    if ROD_DASH[s] < 0 {
+        let cast_over = WorkModule::is_flag(boma, *FIGHTER_SHIZUE_STATUS_WORK_ID_SPECIAL_S_FLAG_SHOOT)
+            || status == *FIGHTER_SHIZUE_STATUS_KIND_SPECIAL_S_REEL
+            || (MotionModule::motion_kind(boma) == hash40(ROD_MOTION_AIR)
+                && MotionModule::frame(boma) >= ROD_SHOOT_FRAME + 1.0);
+        if t < ROD_DASH_EARLIEST || (!cast_over && t < ROD_DASH_LATEST) {
+            return;
+        }
+        ROD_DASH[s] = 0;
+        log(&format!(
+            "jugador {}: empieza el impulso (T={}, estado {:#x}, anzuelo={})",
+            s, t, status, cast_over
+        ));
+    }
+
+    let d = ROD_DASH[s];
+    if d >= ROD_DASH_FRAMES + ROD_TAIL {
+        rod_force_exit(fighter, s, "terminó el impulso");
+        return;
+    }
+
+    // Cada vez que el juego cambia de estado (lanzar, recoger...) se vuelve a dejar libre el
+    // movimiento y a crear los golpes del cuerpo, que se borran con el cambio.
+    if d < ROD_DASH_FRAMES && ROD_SETUP[s] != status {
+        GroundModule::correct(boma, smash::app::GroundCorrectKind(*GROUND_CORRECT_KIND_AIR));
+        GroundModule::set_cliff_check(boma, smash::app::GroundCliffCheckKind(*GROUND_CLIFF_CHECK_KIND_ALWAYS));
+        KineticModule::change_kinetic(boma, *FIGHTER_KINETIC_TYPE_FALL);
+        AttackModule::clear_all(boma);
+        super::acmd::specials::rod_dash_hits(&mut fighter.fighter_base.agent_base);
+        ROD_SETUP[s] = status;
+    }
+
+    if d < ROD_DASH_FRAMES {
+        let lr = PostureModule::lr(boma);
+        let k = 1.0 - (d as f32) / (ROD_DASH_FRAMES as f32);
+        let sx = ControlModule::get_stick_x(boma) * lr;
+        let sy = ControlModule::get_stick_y(boma);
+        let vx = lr * ROD_DASH_X * k * (1.0 + ROD_STEER_X * sx);
+        let vy = ROD_DASH_Y * k * (1.0 + ROD_STEER_Y * sy);
+        set_speed(boma, vx, vy);
+    } else {
+        set_speed(boma, 0.0, 0.0);
+        if ROD_SETUP[s] >= 0 {
+            AttackModule::clear_all(boma);
+            ROD_SETUP[s] = -1;
         }
     }
 
-    // Ventana del gancho: con la marca puesta el juego busca un borde en el alcance del lazo y,
-    // si lo hay, Tom Nook se agarra a él.
-    if f >= ROD_LASSO_FROM && f < ROD_LASSO_TO {
-        WorkModule::on_flag(boma, *FIGHTER_STATUS_AIR_LASSO_FLAG_CHECK);
+    // Busca un borde al que engancharse.
+    if d >= ROD_LEDGE_FROM {
         WorkModule::enable_transition_term_group(boma, *FIGHTER_STATUS_TRANSITION_GROUP_CHK_AIR_CLIFF);
         fighter.sub_transition_group_check_air_cliff();
-    } else if f >= ROD_LASSO_TO {
-        WorkModule::off_flag(boma, *FIGHTER_STATUS_AIR_LASSO_FLAG_CHECK);
     }
+    ROD_DASH[s] = d + 1;
 }
 
 // ---------------------------------------------------------------------------
-// Especial lateral: Tom Nook se lanza sobre el rival, lo agarra y le da un empujón.
+// Especial lateral: Tom Nook se lanza sobre el rival.
 //
 // En el piso: el estado del especial pasa de inmediato al agarre de carrera del juego, con sus
 // cajas de agarre (`acmd/grabs.rs`). Mientras corre la animación del agarre, `lunge_frame` lo
@@ -329,31 +489,34 @@ unsafe fn rod_frame(fighter: &mut L2CFighterCommon) {
 // manda directo al lanzamiento delantero, que con la marca puesta es el empujón. Si no agarra a
 // nadie, pasa por la recuperación del agarre de carrera, y listo.
 //
-// En el aire el agarre del juego no existe, así que Tom Nook se lanza de panza (la animación del
-// dash attack de Canela, 60 f): el cuerpo avanza `DASH_SPEED` × (`DASH_MOVE_TO` - `DASH_MOVE_FROM`)
-// / 2 unidades, frenando de a poco, flotando todo el tiempo, y pega con el empujón como golpe
-// (`acmd/specials.rs`). Solo se puede usar una vez por tiempo en el aire.
+// En el aire (una vez por tiempo en el aire) el estado corre solo, con la animación del dash attack
+// de Canela (se tira de panza) y contadores propios:
+//   0. Lanzamiento: avanza `SIDE_LUNGE_SPEED` por frame (frenando hasta cero en `SIDE_LUNGE_FRAMES`
+//      frames) y entre los frames `SIDE_HIT_FROM` y `SIDE_HIT_TO` tiene el golpe de agarre. Si no
+//      conecta (falla o pega en un escudo), pasa a caída normal en ese mismo momento.
+//   1. Agarró: se queda quieto `SIDE_HOLD_FRAMES` frames (el golpe de agarre deja al rival pegado).
+//   2. Caída: durante `SIDE_SLAM_FRAMES` frames cae a `SIDE_SLAM_SPEED_Y` por frame y el golpe de
+//      meteoro está activo `SIDE_SLAM_HIT_FRAMES` frames, así que bajan los dos. Si toca el piso
+//      aterriza; si no, termina en caída normal.
+// Los golpes están en `acmd/specials.rs`.
 // ---------------------------------------------------------------------------
 
 const LUNGE_FROM: f32 = 2.0;
 const LUNGE_TO: f32 = 18.0;
 const LUNGE_SPEED: f32 = 2.6;
 const DASH_MOTION: &str = "attack_dash";
-const DASH_MOVE_FROM: f32 = 6.0;
-const DASH_MOVE_TO: f32 = 30.0;
-const DASH_SPEED: f32 = 3.0;
-
-/// Deja a Tom Nook listo para moverse a mano en el especial lateral del aire: en el piso no se cae
-/// del borde y en el aire flota (sin gravedad, solo se mueve lo que lo mueve el script).
-unsafe fn side_set_kinetic(boma: *mut BattleObjectModuleAccessor, grounded: bool) {
-    if grounded {
-        GroundModule::correct(boma, smash::app::GroundCorrectKind(*GROUND_CORRECT_KIND_GROUND_CLIFF_STOP));
-        KineticModule::change_kinetic(boma, *FIGHTER_KINETIC_TYPE_GROUND_STOP);
-    } else {
-        GroundModule::correct(boma, smash::app::GroundCorrectKind(*GROUND_CORRECT_KIND_AIR));
-        KineticModule::change_kinetic(boma, *FIGHTER_KINETIC_TYPE_MOTION_AIR);
-    }
-}
+const SIDE_LUNGE_FRAMES: i32 = 16;
+const SIDE_LUNGE_SPEED: f32 = 3.4;
+const SIDE_LUNGE_DROP: f32 = -0.25;
+const SIDE_HIT_FROM: i32 = 3;
+const SIDE_HIT_TO: i32 = 15;
+const SIDE_HOLD_FRAMES: i32 = 2;
+const SIDE_SLAM_FRAMES: i32 = 24;
+const SIDE_SLAM_HIT_FRAMES: i32 = 10;
+const SIDE_SLAM_SPEED_X: f32 = 0.6;
+const SIDE_SLAM_SPEED_Y: f32 = 2.6;
+/// Vigilante: veces que puede correr el estado aéreo antes de cortarlo.
+const SIDE_MAX_RAW: i32 = 200;
 
 unsafe extern "C" fn special_s_main(fighter: &mut L2CFighterCommon) -> L2CValue {
     let boma = fighter.module_accessor;
@@ -362,8 +525,8 @@ unsafe extern "C" fn special_s_main(fighter: &mut L2CFighterCommon) -> L2CValue 
     // Viene del especial arriba: es la caña de Canela, tal cual.
     if ROD_REQUEST[s] {
         ROD_REQUEST[s] = false;
-        ROD_ACTIVE[s] = true;
-        ROD_LAST_FRAME[s] = 0.0;
+        rod_begin(s);
+        log(&format!("jugador {}: empieza la caña (en el piso: {})", s, is_grounded(boma)));
         return smashline::original_status(Main, fighter, *FIGHTER_STATUS_KIND_SPECIAL_S)(fighter);
     }
     ROD_ACTIVE[s] = false;
@@ -382,11 +545,16 @@ unsafe extern "C" fn special_s_main(fighter: &mut L2CFighterCommon) -> L2CValue 
     }
     SIDE_AIR_USED[s] = true;
     SIDE_AIR[s] = true;
-    SIDE_LAST_FRAME[s] = 0.0;
-    side_set_kinetic(boma, false);
+    SIDE_PHASE[s] = 0;
+    SIDE_T[s] = 0;
+    SIDE_RAW[s] = 0;
+    GroundModule::correct(boma, smash::app::GroundCorrectKind(*GROUND_CORRECT_KIND_AIR));
+    KineticModule::change_kinetic(boma, *FIGHTER_KINETIC_TYPE_FALL);
+    KineticModule::clear_speed_all(boma);
     MotionModule::change_motion(boma, Hash40::new(DASH_MOTION), 0.0, 1.0, false, 0.0, false, false);
+    log(&format!("jugador {}: empieza el especial lateral aéreo", s));
 
-    fighter.sub_shift_status_main(L2CValue::Ptr(special_s_main_loop as *const () as _))
+    fighter.sub_shift_status_main(L2CValue::Ptr(side_air_loop as *const () as _))
 }
 
 /// Pasa al agarre de carrera del juego.
@@ -395,32 +563,90 @@ unsafe extern "C" fn to_grab_loop(fighter: &mut L2CFighterCommon) -> L2CValue {
     1.into()
 }
 
-/// El lanzamiento de panza en el aire.
-unsafe extern "C" fn special_s_main_loop(fighter: &mut L2CFighterCommon) -> L2CValue {
+/// Termina el especial lateral aéreo: cayendo normal (sin helpless) o de pie si está en el piso.
+unsafe fn side_air_end(fighter: &mut L2CFighterCommon, s: usize, why: &str) {
+    let boma = fighter.module_accessor;
+    AttackModule::clear_all(boma);
+    let next = if is_grounded(boma) { *FIGHTER_STATUS_KIND_WAIT } else { *FIGHTER_STATUS_KIND_FALL };
+    log(&format!(
+        "jugador {}: especial lateral aéreo termina ({}), parte {}, T={}, estado -> {:#x}",
+        s, why, SIDE_PHASE[s], SIDE_T[s], next
+    ));
+    fighter.change_status(next.into(), false.into());
+}
+
+/// El especial lateral en el aire, un frame por vez.
+unsafe extern "C" fn side_air_loop(fighter: &mut L2CFighterCommon) -> L2CValue {
     let boma = fighter.module_accessor;
     let s = slot(boma);
-    let grounded = is_grounded(boma);
 
-    // Aterrizó a mitad del movimiento: cambia cómo se mueve, la animación sigue igual.
-    if !StatusModule::is_changing(boma) && StatusModule::is_situation_changed(boma) {
-        side_set_kinetic(boma, grounded);
+    // Vigilante: pase lo que pase, este estado no dura más que esto.
+    SIDE_RAW[s] += 1;
+    if SIDE_RAW[s] > SIDE_MAX_RAW {
+        side_air_end(fighter, s, "vigilante");
+        return 1.into();
     }
-
-    // Avanza rápido y va frenando; con hitlag la animación no avanza, y tampoco el cuerpo.
-    let f = MotionModule::frame(boma);
-    let advance = f - SIDE_LAST_FRAME[s];
-    SIDE_LAST_FRAME[s] = f;
-    if advance > 0.0 && advance < 3.0 && f >= DASH_MOVE_FROM && f < DASH_MOVE_TO {
-        let t = (f - DASH_MOVE_FROM) / (DASH_MOVE_TO - DASH_MOVE_FROM);
-        let speed = DASH_SPEED * (1.0 - t);
-        let lr = PostureModule::lr(boma);
-        PostureModule::add_pos(boma, &Vector3f { x: speed * lr * advance, y: 0.0, z: 0.0 });
+    // El hitlag no cuenta.
+    if SlowModule::is_skip(boma) {
+        return 0.into();
     }
+    SIDE_T[s] += 1;
+    let t = SIDE_T[s];
+    let lr = PostureModule::lr(boma);
 
-    if MotionModule::is_end(boma) {
-        let next = if grounded { *FIGHTER_STATUS_KIND_WAIT } else { *FIGHTER_STATUS_KIND_FALL };
+    // Tocó el piso: de pie, o aterrizando si venía cayendo con el rival.
+    if t > 2 && is_grounded(boma) {
+        AttackModule::clear_all(boma);
+        let next = if SIDE_PHASE[s] == 2 { *FIGHTER_STATUS_KIND_LANDING } else { *FIGHTER_STATUS_KIND_WAIT };
+        log(&format!("jugador {}: especial lateral aéreo aterriza (parte {}, T={})", s, SIDE_PHASE[s], t));
         fighter.change_status(next.into(), false.into());
         return 1.into();
+    }
+
+    let agent = &mut fighter.fighter_base.agent_base;
+    match SIDE_PHASE[s] {
+        0 => {
+            // Lanzamiento: avanza rápido y va frenando.
+            let k = (1.0 - ((t - 1) as f32) / (SIDE_LUNGE_FRAMES as f32)).max(0.0);
+            set_speed(boma, lr * SIDE_LUNGE_SPEED * k, SIDE_LUNGE_DROP);
+            if t == SIDE_HIT_FROM {
+                AttackModule::clear_all(boma);
+                super::acmd::specials::air_grab_hits(agent);
+            }
+            if t >= SIDE_HIT_FROM {
+                if AttackModule::is_infliction_status(boma, *COLLISION_KIND_MASK_HIT) {
+                    // Agarró: quieto un instante y luego el golpe hacia abajo.
+                    AttackModule::clear_all(boma);
+                    SIDE_PHASE[s] = 1;
+                    SIDE_T[s] = 0;
+                    log(&format!("jugador {}: especial lateral aéreo agarró (T={})", s, t));
+                } else if AttackModule::is_infliction_status(boma, *COLLISION_KIND_MASK_SHIELD) || t >= SIDE_HIT_TO {
+                    // No conectó (falló o dio en un escudo): cae normal de inmediato.
+                    side_air_end(fighter, s, "no agarró");
+                    return 1.into();
+                }
+            }
+        }
+        1 => {
+            set_speed(boma, 0.0, 0.0);
+            if t >= SIDE_HOLD_FRAMES {
+                AttackModule::clear_all(boma);
+                super::acmd::specials::air_slam_hits(agent);
+                SIDE_PHASE[s] = 2;
+                SIDE_T[s] = 0;
+            }
+        }
+        _ => {
+            // Cae con el rival.
+            set_speed(boma, lr * SIDE_SLAM_SPEED_X, -SIDE_SLAM_SPEED_Y);
+            if t == SIDE_SLAM_HIT_FRAMES {
+                AttackModule::clear_all(boma);
+            }
+            if t >= SIDE_SLAM_FRAMES {
+                side_air_end(fighter, s, "terminó la caída");
+                return 1.into();
+            }
+        }
     }
     0.into()
 }
@@ -436,7 +662,7 @@ unsafe fn lunge_frame(fighter: &mut L2CFighterCommon) {
     let status = StatusModule::status_kind(boma);
 
     if status == *FIGHTER_STATUS_KIND_CATCH_DASH {
-        // El avance se reparte por frames de animación, como el salto de la caña.
+        // El avance se reparte por frames de animación.
         let f = MotionModule::frame(boma);
         let advance = f - LUNGE_LAST_FRAME[s];
         LUNGE_LAST_FRAME[s] = f;
@@ -473,21 +699,75 @@ unsafe fn lunge_frame(fighter: &mut L2CFighterCommon) {
 }
 
 // ---------------------------------------------------------------------------
+// Especial abajo: la trampa no se activa a distancia.
+//
+// Mientras haya una trampa puesta, el botón del especial abajo se borra cada frame (el juego, en
+// ese caso, haría que Tom Nook la disparara). Si de todas formas Tom Nook llegara al estado de
+// disparo, se quita la trampa y se corta ahí mismo, sin disparar nada.
+// ---------------------------------------------------------------------------
+
+unsafe fn trap_guard(fighter: &mut L2CFighterCommon, status: i32) {
+    let boma = fighter.module_accessor;
+    let s = slot(boma);
+
+    if status == *FIGHTER_SHIZUE_STATUS_KIND_SPECIAL_LW_FIRE {
+        log(&format!("jugador {}: se intentó disparar la trampa, se cancela", s));
+        if ArticleModule::is_exist(boma, *FIGHTER_SHIZUE_GENERATE_ARTICLE_CLAYROCKET) {
+            ArticleModule::remove_exist(
+                boma,
+                *FIGHTER_SHIZUE_GENERATE_ARTICLE_CLAYROCKET,
+                smash::app::ArticleOperationTarget(*ARTICLE_OPE_TARGET_ALL),
+            );
+        }
+        WorkModule::off_flag(boma, *FIGHTER_SHIZUE_INSTANCE_WORK_ID_FLAG_CLAYROCKET_IS_READY);
+        let next = if is_grounded(boma) { *FIGHTER_STATUS_KIND_WAIT } else { *FIGHTER_STATUS_KIND_FALL };
+        fighter.change_status(next.into(), false.into());
+        return;
+    }
+
+    let planting = status == *FIGHTER_STATUS_KIND_SPECIAL_LW
+        || status == *FIGHTER_SHIZUE_STATUS_KIND_SPECIAL_LW_SET
+        || status == *FIGHTER_SHIZUE_STATUS_KIND_SPECIAL_LW_FAILURE;
+    if !planting && ArticleModule::is_exist(boma, *FIGHTER_SHIZUE_GENERATE_ARTICLE_CLAYROCKET) {
+        ControlModule::clear_command_one(boma, *FIGHTER_PAD_COMMAND_CATEGORY1, *FIGHTER_PAD_CMD_CAT1_SPECIAL_LW);
+    }
+}
+
+// ---------------------------------------------------------------------------
 // Cada frame (para los slots de Tom Nook).
 // ---------------------------------------------------------------------------
+
+/// Estados que vale la pena anotar en el registro de diagnóstico.
+unsafe fn is_traced_status(status: i32) -> bool {
+    status == *FIGHTER_STATUS_KIND_SPECIAL_N
+        || status == *FIGHTER_STATUS_KIND_SPECIAL_S
+        || status == *FIGHTER_STATUS_KIND_SPECIAL_HI
+        || status == *FIGHTER_STATUS_KIND_SPECIAL_LW
+        || status == *FIGHTER_STATUS_KIND_FALL_SPECIAL
+        || (status >= *FIGHTER_SHIZUE_STATUS_KIND_SPECIAL_S_START && status <= *FIGHTER_SHIZUE_STATUS_KIND_SPECIAL_LW_FIRE)
+        || (status >= *FIGHTER_STATUS_KIND_AIR_LASSO && status <= *FIGHTER_STATUS_KIND_AIR_LASSO_LANDING)
+}
 
 unsafe extern "C" fn tomnook_frame(fighter: &mut L2CFighterCommon) {
     let boma = fighter.module_accessor;
     let s = slot(boma);
     let status = StatusModule::status_kind(boma);
 
+    // Registro de diagnóstico: solo los cambios de estado de los especiales.
+    if LAST_STATUS[s] != status {
+        let previous = LAST_STATUS[s];
+        LAST_STATUS[s] = status;
+        if is_traced_status(previous) || is_traced_status(status) {
+            log(&format!(
+                "jugador {}: estado {:#x} -> {:#x} (situación {}, animación {:#x}, frame {:.1})",
+                s, previous, status, StatusModule::situation_kind(boma), MotionModule::motion_kind(boma), MotionModule::frame(boma)
+            ));
+        }
+    }
+
     // Marcas que se quedaron de un especial que ya terminó (o que lo cortó un golpe).
     if ROD_REQUEST[s] && status != *FIGHTER_STATUS_KIND_SPECIAL_HI && status != *FIGHTER_STATUS_KIND_SPECIAL_S {
         ROD_REQUEST[s] = false;
-    }
-    if ROD_ACTIVE[s] && !is_rod_status(status) {
-        ROD_ACTIVE[s] = false;
-        rod_cleanup(boma);
     }
     if SIDE_AIR[s] && status != *FIGHTER_STATUS_KIND_SPECIAL_S {
         SIDE_AIR[s] = false;
@@ -502,7 +782,8 @@ unsafe extern "C" fn tomnook_frame(fighter: &mut L2CFighterCommon) {
         SIDE_AIR_USED[s] = false;
     }
 
-    rod_frame(fighter);
+    trap_guard(fighter, status);
+    rod_frame(fighter, status);
     lunge_frame(fighter);
 }
 
