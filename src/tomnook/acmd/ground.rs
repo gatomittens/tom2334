@@ -53,9 +53,10 @@ unsafe extern "C" fn tomnook_attacklw3(a: &mut L2CAgentBase) {
 // 45 % bolsa de bayas (5 %), 30 % cosa chica de la casa (3 %), 25 % cosa pesada (8 %).
 // Con la animación de Canela (se tira de panza) no se puede ver el objeto; el golpe va con el cuerpo.
 unsafe extern "C" fn tomnook_attackdash(a: &mut L2CAgentBase) {
-    // La misma animación la usa el especial lateral (Canela haciendo su dash): esos golpes son otros.
-    if super::super::status::side_dash_active(a.module_accessor) {
-        return super::specials::canela_dash_script(a);
+    // La misma animación la usa el especial lateral en el aire (Tom Nook se lanza de panza): ese
+    // golpe es el empujón y tiene otros números.
+    if super::super::status::side_air_active(a.module_accessor) {
+        return super::specials::air_shove_script(a);
     }
     let roll = sv_math::rand(hash40("fighter"), 100);
     let (dmg, kbg, bkb, size) = if roll < 45 {

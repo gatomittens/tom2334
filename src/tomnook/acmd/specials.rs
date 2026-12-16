@@ -115,39 +115,85 @@ unsafe extern "C" fn tomnook_specialairnfire(a: &mut L2CAgentBase) {
 }
 
 // ---------------------------------------------------------------------------
-// Especial lateral: Canela hace su dash attack (el estado está en `status.rs`).
+// Especial lateral: el empujón.
 //
-// Se tira de panza hacia adelante: la animación (60 f) tiene el cuerpo horizontal entre los
-// frames 10 y 30. Golpea con la cabeza, el pecho y la cintura: fuerte al empezar (11 %) y más
-// débil cuando ya viene deslizándose (7 %). Ambos mandan al rival hacia adelante y un poco arriba.
+// En el piso el especial lateral es el agarre de carrera y el empujón es el lanzamiento delantero
+// (los scripts están en `grabs.rs`, que usa los números de aquí). En el aire no hay agarre, así que
+// Tom Nook se lanza de panza (la animación del dash attack de Canela, 60 f; el estado está en
+// `status.rs`) y el empujón es un golpe: cabeza, pecho y cintura, que mandan al rival hacia
+// adelante y un poco arriba.
 // ---------------------------------------------------------------------------
 
-const CANELA_DASH_EARLY: f32 = 11.0;
-const CANELA_DASH_LATE: f32 = 7.0;
-/// Frame del dash en que sale el golpe fuerte y en que cambia al débil.
-const CANELA_DASH_START: f32 = 6.0;
-const CANELA_DASH_SWITCH: f32 = 18.0;
-const CANELA_DASH_END: f32 = 30.0;
+/// El empujón: daño, ángulo, KBG y BKB. Ángulo 361: en el piso lo manda casi horizontal, en el
+/// aire a unos 45 grados.
+pub const SHOVE_DMG: f32 = 6.0;
+pub const SHOVE_ANGLE: u64 = 361;
+pub const SHOVE_KBG: i32 = 45;
+pub const SHOVE_BKB: i32 = 70;
+/// En el aire el empujón es el único golpe del especial (en el piso el agarre y el impacto suman más).
+const AIR_SHOVE_DMG: f32 = 7.0;
+/// Frames de la animación en que el golpe está activo.
+const AIR_SHOVE_FROM: f32 = 6.0;
+const AIR_SHOVE_TO: f32 = 30.0;
 
-/// Los tres hitboxes del cuerpo con el daño y el empuje dados.
-unsafe fn canela_dash_hits(a: &mut L2CAgentBase, dmg: f32, kbg: i32, bkb: i32) {
+pub unsafe fn air_shove_script(a: &mut L2CAgentBase) {
+    frame(a.lua_state_agent, AIR_SHOVE_FROM);
     if macros::is_excute(a) {
-        Hit::new(0, "head", dmg, 361, kbg, bkb, 4.4, 0.0, 0.0, 0.0).body().level(*ATTACK_SOUND_LEVEL_L).go(a);
-        Hit::new(1, "bust", dmg, 361, kbg, bkb, 4.8, 0.0, 0.0, 0.0).body().level(*ATTACK_SOUND_LEVEL_L).go(a);
-        Hit::new(2, "waist", dmg, 361, kbg, bkb, 4.6, 0.0, 0.0, 0.0).body().level(*ATTACK_SOUND_LEVEL_L).go(a);
+        Hit::new(0, "head", AIR_SHOVE_DMG, SHOVE_ANGLE, SHOVE_KBG, SHOVE_BKB, 4.4, 0.0, 0.0, 0.0).body().level(*ATTACK_SOUND_LEVEL_L).go(a);
+        Hit::new(1, "bust", AIR_SHOVE_DMG, SHOVE_ANGLE, SHOVE_KBG, SHOVE_BKB, 4.8, 0.0, 0.0, 0.0).body().level(*ATTACK_SOUND_LEVEL_L).go(a);
+        Hit::new(2, "waist", AIR_SHOVE_DMG, SHOVE_ANGLE, SHOVE_KBG, SHOVE_BKB, 4.6, 0.0, 0.0, 0.0).body().level(*ATTACK_SOUND_LEVEL_L).go(a);
     }
+    frame(a.lua_state_agent, AIR_SHOVE_TO);
+    clear(a);
 }
 
-pub unsafe fn canela_dash_script(a: &mut L2CAgentBase) {
-    frame(a.lua_state_agent, CANELA_DASH_START);
-    canela_dash_hits(a, CANELA_DASH_EARLY, 75, 45);
-    frame(a.lua_state_agent, CANELA_DASH_SWITCH);
-    canela_dash_hits(a, CANELA_DASH_LATE, 60, 30);
-    frame(a.lua_state_agent, CANELA_DASH_END);
+// ---------------------------------------------------------------------------
+// Especial arriba: la caña de Canela como recuperación (el estado está en `status.rs`).
+//
+// Son los mismos scripts de la animación que usa Canela (la caña sale en el frame 1) con tres
+// diferencias: no ponen la marca que dispara el anzuelo (así no hay hilo ni forma de pescar a un
+// rival), no llevan su empujón de 0 % ni sus marcas del gancho (de eso se encarga `rod_frame`, con
+// una ventana más larga) y tienen un golpe del cuerpo que manda hacia arriba al que se cruce con
+// Tom Nook mientras sube.
+// ---------------------------------------------------------------------------
+
+/// Frames de la animación en que el cuerpo golpea.
+const ROD_HIT_FROM: f32 = 3.0;
+const ROD_HIT_TO: f32 = 40.0;
+/// Lo que recibe el rival: daño, ángulo (90 = recto hacia arriba), KBG y BKB.
+const ROD_HIT_DMG: f32 = 6.0;
+const ROD_HIT_ANGLE: u64 = 90;
+const ROD_HIT_KBG: i32 = 80;
+const ROD_HIT_BKB: i32 = 60;
+
+unsafe fn rod_script(a: &mut L2CAgentBase) {
+    frame(a.lua_state_agent, 1.0);
+    if macros::is_excute(a) {
+        ArticleModule::generate_article(a.module_accessor, *FIGHTER_SHIZUE_GENERATE_ARTICLE_FISHINGROD, false, 0);
+    }
+    frame(a.lua_state_agent, ROD_HIT_FROM);
+    if macros::is_excute(a) {
+        Hit::new(0, "head", ROD_HIT_DMG, ROD_HIT_ANGLE, ROD_HIT_KBG, ROD_HIT_BKB, 4.4, 0.0, 0.0, 0.0).body().no_clang().go(a);
+        Hit::new(1, "bust", ROD_HIT_DMG, ROD_HIT_ANGLE, ROD_HIT_KBG, ROD_HIT_BKB, 4.8, 0.0, 0.0, 0.0).body().no_clang().go(a);
+        Hit::new(2, "waist", ROD_HIT_DMG, ROD_HIT_ANGLE, ROD_HIT_KBG, ROD_HIT_BKB, 4.6, 0.0, 0.0, 0.0).body().no_clang().go(a);
+    }
+    frame(a.lua_state_agent, ROD_HIT_TO);
     clear(a);
+}
+
+// Caña en el piso (animación de Canela: 50 f).
+unsafe extern "C" fn tomnook_specialsstart(a: &mut L2CAgentBase) {
+    rod_script(a);
+}
+
+// Caña en el aire (animación de Canela: 50 f).
+unsafe extern "C" fn tomnook_specialairsstart(a: &mut L2CAgentBase) {
+    rod_script(a);
 }
 
 pub fn install(agent: &mut smashline::Agent) {
     agent.acmd("game_specialnfire", tomnook_specialnfire, Priority::Default);
     agent.acmd("game_specialairnfire", tomnook_specialairnfire, Priority::Default);
+    agent.acmd("game_specialsstart", tomnook_specialsstart, Priority::Default);
+    agent.acmd("game_specialairsstart", tomnook_specialairsstart, Priority::Default);
 }

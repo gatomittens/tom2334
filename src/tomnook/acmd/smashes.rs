@@ -27,10 +27,6 @@ unsafe extern "C" fn tomnook_attacks4(a: &mut L2CAgentBase) {
 // Smash superior: patada al aire, parecida a la de Wolf.
 // Animación de Canela: 70 f; la carga empieza en el frame 6 y el golpe sale en el 11.
 unsafe extern "C" fn tomnook_attackhi4(a: &mut L2CAgentBase) {
-    // La misma animación es el silbato del especial lateral: ahí no hay smash ni golpes.
-    if super::super::status::side_call_active(a.module_accessor) {
-        return;
-    }
     frame(a.lua_state_agent, 6.0);
     start_smash_hold(a);
     frame(a.lua_state_agent, 11.0);

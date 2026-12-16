@@ -36,6 +36,21 @@ const UTHROW: Throw = Throw { dmg: 11.0, angle: 88, kbg: 70, bkb: 40 };
 /// Lanzamiento hacia abajo: dos golpes contra el suelo (el primero es DTHROW_SLAM, el segundo es este).
 const DTHROW: Throw = Throw { dmg: 6.0, angle: 75, kbg: 75, bkb: 50 };
 const DTHROW_SLAM: f32 = 3.0;
+/// Especial lateral en el piso: Tom Nook agarra al rival y lo empuja. Es el lanzamiento delantero
+/// (misma animación) con otros números: los del empujón, que están en `specials.rs` porque en el aire
+/// el mismo empujón es un golpe. El golpe de la patada (SHOVE_IMPACT) suma al daño.
+const SHOVE: Throw = Throw {
+    dmg: super::specials::SHOVE_DMG,
+    angle: super::specials::SHOVE_ANGLE,
+    kbg: super::specials::SHOVE_KBG,
+    bkb: super::specials::SHOVE_BKB,
+};
+const SHOVE_IMPACT: f32 = 2.0;
+/// Velocidad de la animación del agarre de carrera del especial lateral: más rápida hasta soltar
+/// las cajas de agarre (para que el arranque sea corto) y un poco más rápida al final (para que
+/// fallar no cueste tanto). 1.0 es la velocidad normal.
+const SIDE_RUSH_RATE: f32 = 1.5;
+const SIDE_RECOVER_RATE: f32 = 1.2;
 
 // ---- Agarres ---------------------------------------------------------------
 
@@ -116,8 +131,20 @@ unsafe extern "C" fn tomnook_catch(a: &mut L2CAgentBase) {
 }
 
 // Agarre corriendo. Animación de Canela: 66 f; las cajas salen en el frame 15.
+// El especial lateral en el piso empieza con este mismo agarre (el movimiento hacia adelante se lo
+// da `status.rs`) y solo cambia la velocidad de la animación.
 unsafe extern "C" fn tomnook_catchdash(a: &mut L2CAgentBase) {
+    let side = super::super::status::side_lunge_active(a.module_accessor);
+    if side {
+        frame(a.lua_state_agent, 1.0);
+        macros::FT_MOTION_RATE(a, SIDE_RUSH_RATE);
+        frame(a.lua_state_agent, 15.0);
+        macros::FT_MOTION_RATE(a, 1.0);
+    }
     grab_script(a, 15.0, &GRAB_DASH, *FIGHTER_MURABITO_AREA_KIND_SEARCH_ITEM_CATCH_DASH);
+    if side {
+        macros::FT_MOTION_RATE(a, SIDE_RECOVER_RATE);
+    }
 }
 
 // Agarre dándose vuelta. Animación de Canela: 63 f; las cajas salen en el frame 17.
@@ -191,12 +218,19 @@ unsafe fn finish_camera(a: &mut L2CAgentBase, x: f32, y: f32) {
 
 // Lanzamiento delantero: patada fuerte al estómago.
 // Animación de Canela: 56 f; lo suelta en el frame 15. La patada pega un frame antes.
+// Si viene del especial lateral (agarre de carrera), es el empujón: la misma patada, con los
+// números de SHOVE.
 unsafe extern "C" fn tomnook_throwf(a: &mut L2CAgentBase) {
-    throw_data(a, &FTHROW);
+    let (throw, kick) = if super::super::status::side_lunge_active(a.module_accessor) {
+        (&SHOVE, SHOVE_IMPACT)
+    } else {
+        (&FTHROW, FTHROW_KICK)
+    };
+    throw_data(a, throw);
     frame(a.lua_state_agent, 13.0);
     held_hit(
         a,
-        Hit::new(0, "throw", FTHROW_KICK, 361, 100, 0, 8.0, 0.0, 0.0, 0.0)
+        Hit::new(0, "throw", kick, 361, 100, 0, 8.0, 0.0, 0.0, 0.0)
             .fkb(60)
             .kick()
             .no_clang()
