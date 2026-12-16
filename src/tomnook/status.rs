@@ -70,6 +70,13 @@ unsafe fn is_grounded(boma: *mut BattleObjectModuleAccessor) -> bool {
     StatusModule::situation_kind(boma) == *SITUATION_KIND_GROUND
 }
 
+/// ¿Este frame no cuenta? Es verdad durante el hitlag (el golpe que Tom Nook acaba de dar o de
+/// recibir) y cuando el juego va en cámara lenta: el movimiento no avanza, así que los contadores
+/// tampoco.
+unsafe fn frozen(boma: *mut BattleObjectModuleAccessor) -> bool {
+    StopModule::is_stop(boma) || SlowModule::is_skip(boma)
+}
+
 /// Fija la velocidad de este frame (en el aire el motor del juego se encarga de las colisiones).
 unsafe fn set_speed(boma: *mut BattleObjectModuleAccessor, x: f32, y: f32) {
     KineticModule::clear_speed_all(boma);
@@ -392,7 +399,7 @@ unsafe fn rod_frame(fighter: &mut L2CFighterCommon, status: i32) {
         return;
     }
     // El hitlag no cuenta (el movimiento tampoco avanza).
-    if SlowModule::is_skip(boma) {
+    if frozen(boma) {
         return;
     }
     ROD_T[s] += 1;
@@ -587,7 +594,7 @@ unsafe extern "C" fn side_air_loop(fighter: &mut L2CFighterCommon) -> L2CValue {
         return 1.into();
     }
     // El hitlag no cuenta.
-    if SlowModule::is_skip(boma) {
+    if frozen(boma) {
         return 0.into();
     }
     SIDE_T[s] += 1;
