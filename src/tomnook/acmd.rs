@@ -3,6 +3,7 @@ use super::*;
 mod aerials;
 mod grabs;
 mod ground;
+mod poses;
 mod smashes;
 pub mod specials;
 
@@ -148,6 +149,7 @@ pub unsafe fn air_landing(a: &mut L2CAgentBase, on: bool) {
 
 pub fn install(agent: &mut smashline::Agent) {
     ground::install(agent);
+    poses::install(agent);
     smashes::install(agent);
     aerials::install(agent);
     grabs::install(agent);
