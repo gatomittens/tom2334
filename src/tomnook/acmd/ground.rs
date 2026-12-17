@@ -26,7 +26,7 @@ unsafe extern "C" fn tomnook_attack11(a: &mut L2CAgentBase) {
 }
 
 // Tilt lateral: empuja al rival con las dos manos. 3 %.
-// Animación de Canela: 49 f; las manos salen en los frames 6 a 10.
+// Animación propia (49 f): las manos salen al frente en los frames 6 a 10 y se quedan estiradas.
 unsafe extern "C" fn tomnook_attacks3(a: &mut L2CAgentBase) {
     frame(a.lua_state_agent, 6.0);
     if macros::is_excute(a) {
@@ -38,11 +38,12 @@ unsafe extern "C" fn tomnook_attacks3(a: &mut L2CAgentBase) {
 }
 
 // Tilt inferior: patada baja como la de Mario (5 %) y la cola suma otro golpe.
-// Animación de Canela: 52 f; la pierna izquierda sale al frente desde el frame 12.
+// Animación propia (52 f): se agacha, la pierna derecha (estirada) sale al frente desde el frame 12
+// y la cola da el coletazo.
 unsafe extern "C" fn tomnook_attacklw3(a: &mut L2CAgentBase) {
     frame(a.lua_state_agent, 13.0);
     if macros::is_excute(a) {
-        Hit::new(0, "footl", 5.0, 80, 45, 25, 3.8, 0.0, 0.0, 0.0).kick().go(a);
+        Hit::new(0, "footr", 5.0, 80, 45, 25, 4.2, 0.0, 0.0, 0.0).kick().go(a);
         Hit::new(1, "tail3", 3.0, 361, 40, 20, 3.4, 0.0, 0.0, 0.0).tail().lr_pos().go(a);
     }
     wait(a.lua_state_agent, 8.0);

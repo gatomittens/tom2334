@@ -20,24 +20,26 @@ unsafe extern "C" fn tomnook_attacks4(a: &mut L2CAgentBase) {
     let ratio = if m > 1.0 && m <= 1.5 { ((m - 1.0) / 0.4).min(1.0) } else { 0.0 };
     let dmg = (FSMASH_MIN + (FSMASH_MAX - FSMASH_MIN) * ratio) / m.max(1.0);
     if macros::is_excute(a) {
-        // Tommy lejos (el fuerte) y Timmy cerca (el flojo)
-        Hit::new(0, "top", dmg, 361, 95, 40, 4.0, 0.0, 3.2, 10.5).kick().level(*ATTACK_SOUND_LEVEL_L).go(a);
-        Hit::new(1, "top", dmg * FSMASH_CLOSE_MUL, 361, 85, 30, 4.2, 0.0, 3.2, 6.5).kick().level(*ATTACK_SOUND_LEVEL_L).go(a);
+        // Tommy lejos (el fuerte) y Timmy cerca (el flojo). Las patadas de la animación propia caen
+        // a unos 11.8 y 7.6 de distancia, a la altura de la cadera de los dos.
+        Hit::new(0, "top", dmg, 361, 95, 40, 3.8, 0.0, 3.3, 11.0).kick().level(*ATTACK_SOUND_LEVEL_L).go(a);
+        Hit::new(1, "top", dmg * FSMASH_CLOSE_MUL, 361, 85, 30, 4.2, 0.0, 3.1, 7.0).kick().level(*ATTACK_SOUND_LEVEL_L).go(a);
     }
     wait(a.lua_state_agent, 6.0);
     clear(a);
 }
 
-// Smash superior: patada al aire, parecida a la de Wolf.
-// Animación de Canela: 70 f; la carga empieza en el frame 6 y el golpe sale en el 11.
+// Smash superior: voltereta hacia atrás con las dos patas por delante y arriba, parecida a la de Wolf.
+// Animación propia (70 f, mismos tiempos que la de Canela): la carga empieza en el frame 6, los pies
+// salen al frente y suben entre los frames 11 y 17, y cae de pie en el 27.
 unsafe extern "C" fn tomnook_attackhi4(a: &mut L2CAgentBase) {
     frame(a.lua_state_agent, 6.0);
     start_smash_hold(a);
     frame(a.lua_state_agent, 11.0);
     if macros::is_excute(a) {
-        // arriba (el fuerte) y adelante
-        Hit::new(0, "top", 15.0, 88, 92, 45, 5.0, 0.0, 9.5, 2.0).kick().level(*ATTACK_SOUND_LEVEL_L).go(a);
-        Hit::new(1, "top", 12.0, 80, 88, 40, 4.6, 0.0, 5.0, 3.5).kick().level(*ATTACK_SOUND_LEVEL_L).go(a);
+        // los pies van pegados al hueso: barren de adelante hacia arriba durante la voltereta
+        Hit::new(0, "footr", 15.0, 88, 92, 45, 5.0, 0.0, 0.0, 0.0).kick().level(*ATTACK_SOUND_LEVEL_L).go(a);
+        Hit::new(1, "footl", 12.0, 80, 88, 40, 4.6, 0.0, 0.0, 0.0).kick().level(*ATTACK_SOUND_LEVEL_L).go(a);
     }
     wait(a.lua_state_agent, 6.0);
     clear(a);
