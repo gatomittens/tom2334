@@ -20,7 +20,6 @@ mod acmd;
 mod debug;
 mod lloid;
 mod params;
-mod rod;
 mod status;
 
 pub fn install() {
@@ -31,6 +30,5 @@ pub fn install() {
     agent.install();
 
     lloid::install();
-    rod::install();
     params::install();
 }

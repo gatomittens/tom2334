@@ -17,6 +17,35 @@ unsafe fn is_tom_nook(boma: &mut BattleObjectModuleAccessor) -> bool {
         && WorkModule::get_int(boma, *FIGHTER_INSTANCE_WORK_ID_INT_COLOR) >= 8
 }
 
+// ---------------------------------------------------------------------------
+// Duración del globo del especial arriba.
+//
+// Tom Nook flota con el globo de Canela, que lee cuánto dura (`limit_frame`, en frames) de los
+// parámetros de Canela, que Tom Nook comparte. Cuando es el globo de un Tom Nook (o el propio Tom
+// Nook) se le suman 180 frames: 3 segundos a 60 fps más que los de Canela.
+// ---------------------------------------------------------------------------
+const BALLOON_PARAM_HASH: u64 = hash40("param_special_hi");
+const BALLOON_LIMIT_HASH: u64 = hash40("limit_frame");
+const BALLOON_EXTRA_FRAMES: f32 = 180.0;
+
+/// ¿Es Tom Nook, o un globo (arma) cuyo dueño es un Tom Nook? Los dos pueden leer la duración.
+unsafe fn is_tom_nook_or_its_balloon(boma: &mut BattleObjectModuleAccessor) -> bool {
+    if is_tom_nook(boma) {
+        return true;
+    }
+    if utility::get_category(boma) != *BATTLE_OBJECT_CATEGORY_WEAPON
+        || utility::get_kind(boma) != *WEAPON_KIND_SHIZUE_BALLOON
+    {
+        return false;
+    }
+    let owner_id = WorkModule::get_int(boma, *WEAPON_INSTANCE_WORK_ID_INT_LINK_OWNER) as u32;
+    if !sv_battle_object::is_active(owner_id) {
+        return false;
+    }
+    let owner = sv_battle_object::module_accessor(owner_id);
+    !owner.is_null() && is_tom_nook(&mut *owner)
+}
+
 #[skyline::hook(replace = WorkModule::get_param_float)]
 pub unsafe fn get_param_float_replace(
     module_accessor: &mut BattleObjectModuleAccessor,
@@ -26,6 +55,12 @@ pub unsafe fn get_param_float_replace(
     let ret = original!()(module_accessor, param_type, param_hash);
     // Esto se llama muchísimas veces por frame: lo más barato primero.
     if param_hash != 0 {
+        if param_hash == BALLOON_LIMIT_HASH
+            && param_type == BALLOON_PARAM_HASH
+            && is_tom_nook_or_its_balloon(module_accessor)
+        {
+            return ret + BALLOON_EXTRA_FRAMES;
+        }
         return ret;
     }
     let value = if param_type == WEIGHT_HASH {

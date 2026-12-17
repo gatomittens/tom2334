@@ -161,27 +161,6 @@ pub unsafe fn air_slam_hits(a: &mut L2CAgentBase) {
     Hit::new(2, "waist", SLAM_DMG, SLAM_ANGLE, SLAM_KBG, SLAM_BKB, 5.2, 0.0, 0.0, 0.0).no_clang().hitlag(1.3).body().level(*ATTACK_SOUND_LEVEL_L).go(a);
 }
 
-// ---------------------------------------------------------------------------
-// Especial arriba: la recuperación automática con la caña (el estado está en `status.rs`).
-//
-// Los scripts de la animación son los de Canela (hacen aparecer la caña en la mano); el estado no
-// lanza el anzuelo ni pasa por los estados de la caña. Aquí solo está el golpe del cuerpo, que el
-// estado crea mientras Tom Nook vuela hacia el borde y que manda hacia arriba al que se cruce con él.
-// ---------------------------------------------------------------------------
-
-/// Lo que recibe el rival: daño, ángulo (90 = recto hacia arriba), KBG y BKB.
-const ROD_HIT_DMG: f32 = 6.0;
-const ROD_HIT_ANGLE: u64 = 90;
-const ROD_HIT_KBG: i32 = 80;
-const ROD_HIT_BKB: i32 = 60;
-
-/// Crea los golpes del cuerpo del especial arriba (cabeza, pecho y cintura).
-pub unsafe fn rod_dash_hits(a: &mut L2CAgentBase) {
-    Hit::new(0, "head", ROD_HIT_DMG, ROD_HIT_ANGLE, ROD_HIT_KBG, ROD_HIT_BKB, 4.4, 0.0, 0.0, 0.0).body().no_clang().go(a);
-    Hit::new(1, "bust", ROD_HIT_DMG, ROD_HIT_ANGLE, ROD_HIT_KBG, ROD_HIT_BKB, 4.8, 0.0, 0.0, 0.0).body().no_clang().go(a);
-    Hit::new(2, "waist", ROD_HIT_DMG, ROD_HIT_ANGLE, ROD_HIT_KBG, ROD_HIT_BKB, 4.6, 0.0, 0.0, 0.0).body().no_clang().go(a);
-}
-
 pub fn install(agent: &mut smashline::Agent) {
     agent.acmd("game_specialnfire", tomnook_specialnfire, Priority::Default);
     agent.acmd("game_specialairnfire", tomnook_specialairnfire, Priority::Default);
