@@ -5,7 +5,8 @@ use super::*;
 //
 // Es la misma caña de Canela (el arma `shizue_fishingrod`), pero el anzuelo no pesca rivales: el
 // especial arriba es solo de recuperación. Cada frame se le apaga la búsqueda con la que el
-// anzuelo agarra luchadores; el lazo que se engancha a un borde no depende de eso.
+// anzuelo agarra luchadores. El especial arriba de Tom Nook ya no lanza el anzuelo (la caña solo
+// aparece en la mano mientras vuela hacia el borde); esto queda por si algún otro estado lo lanza.
 //
 // Este agente solo corre cuando el dueño es un Tom Nook (slots 8 a 15), así que la caña de
 // Canela no cambia.

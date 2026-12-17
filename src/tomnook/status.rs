@@ -14,15 +14,18 @@ use super::*;
 //    lo deja pegado) y, si lo conectó, se deja caer con él dándole un golpe hacia abajo. Si no
 //    conecta, vuelve a caer normal en cuanto termina el lanzamiento (nunca queda en helpless).
 //    Todo el estado corre con contadores propios y un vigilante, para que no pueda quedarse
-//    esperando.
-//  * Especial arriba: la caña de pescar de Canela, que en su juego es el especial lateral, como
-//    recuperación. El estado de arriba salta al estado del especial lateral con una marca puesta y
-//    el especial lateral, al ver la marca, corre la caña original de Canela (con su anzuelo y su
-//    lazo al borde). Encima de eso, en el aire, Tom Nook sale disparado en diagonal hacia arriba
-//    (`rod_frame`) y al que se cruce lo manda hacia arriba un golpe del cuerpo. Al terminar queda en
-//    caída especial (helpless), como cualquier recuperación; un vigilante garantiza que termine.
+//    esperando. El ataque siempre va recto: hacia donde miraba Tom Nook antes de empezar (la
+//    palanca no lo da vuelta).
+//  * Especial arriba: recuperación automática con la caña. Es un estado completamente propio (no
+//    pasa por los estados de la caña de Canela). Tom Nook levanta la caña un instante y sale
+//    disparado: si hay un borde del escenario al alcance, vuela solo hasta él y lo agarra; si no,
+//    sube en diagonal hacia donde mira. Si no consigue el borde queda en caída especial (helpless).
 //  * Especial abajo: la trampa. El estado es el de Canela; aquí solo se evita que se active a
 //    distancia (`trap_guard`). El resto está en `lloid.rs`.
+//  * Un especial que ya se usó en el aire no se puede volver a usar hasta tocar el piso, agarrar un
+//    borde o recibir un golpe. La entrada se bloquea cada frame (`block_used_specials`); si de todas
+//    formas el juego entra, el estado se queda cayendo mientras sigan apretando el botón
+//    (`fizzle_loop`) en vez de entrar y salir cada frame, que era lo que congelaba el juego.
 //
 // El agente tiene `set_costume(8..=15)`, así que Canela conserva sus estados originales.
 // ---------------------------------------------------------------------------
@@ -83,6 +86,14 @@ unsafe fn set_speed(boma: *mut BattleObjectModuleAccessor, x: f32, y: f32) {
     KineticModule::add_speed(boma, &Vector3f { x, y, z: 0.0 });
 }
 
+/// Pone a Tom Nook mirando hacia `lr` (1.0 derecha, -1.0 izquierda).
+unsafe fn face(boma: *mut BattleObjectModuleAccessor, lr: f32) {
+    if lr != 0.0 && (PostureModule::lr(boma) - lr).abs() > 0.5 {
+        PostureModule::set_lr(boma, lr);
+        PostureModule::update_rot_y_lr(boma);
+    }
+}
+
 unsafe extern "C" fn special_n_main(fighter: &mut L2CFighterCommon) -> L2CValue {
     let boma = fighter.module_accessor;
     bag_reset(boma);
@@ -116,28 +127,45 @@ unsafe extern "C" fn special_n_main_loop(fighter: &mut L2CFighterCommon) -> L2CV
 }
 
 // ---------------------------------------------------------------------------
-// Marcas por jugador (0 a 7) que comparten el especial arriba y el lateral.
+// Marcas por jugador (0 a 7).
 // ---------------------------------------------------------------------------
 
-/// El especial arriba pidió la caña: `special_s_main` la arranca y borra la marca.
-static mut ROD_REQUEST: [bool; 8] = [false; 8];
-/// La caña de este jugador está en marcha (la usa `rod_frame`).
-static mut ROD_ACTIVE: [bool; 8] = [false; 8];
+/// Hacia dónde miraba Tom Nook en el último frame que no estaba en un especial lateral o de arriba
+/// (1.0 derecha, -1.0 izquierda, 0.0 todavía no se sabe). Al entrar a esos especiales el juego puede
+/// darlo vuelta según la palanca; con esto se le devuelve el frente de antes.
+static mut LAST_LR: [f32; 8] = [0.0; 8];
+
+/// El especial arriba está en marcha (lo mira `up_janitor` para limpiar cuando termina).
+static mut UP_ACTIVE: [bool; 8] = [false; 8];
 /// Ya usó el especial arriba en este tiempo en el aire. Se recupera al tocar el piso, al agarrar
 /// un borde o al recibir un golpe, como cualquier recuperación.
-static mut ROD_AIR_USED: [bool; 8] = [false; 8];
-/// Frames de juego (sin contar el hitlag) que lleva la caña en sus estados.
-static mut ROD_T: [i32; 8] = [0; 8];
-/// Veces que se revisó la caña (cuenta también el hitlag): el vigilante de emergencia.
-static mut ROD_RAW: [i32; 8] = [0; 8];
-/// Frames que lleva el impulso en el aire; -1 mientras no empieza.
-static mut ROD_DASH: [i32; 8] = [-1; 8];
-/// Frames seguidos que lleva fuera de los estados de la caña.
-static mut ROD_OUT: [i32; 8] = [0; 8];
-/// Estado en el que se prepararon el movimiento libre y los golpes del cuerpo (-1: aún no).
-static mut ROD_SETUP: [i32; 8] = [-1; 8];
+static mut UP_USED: [bool; 8] = [false; 8];
+/// En qué parte va el especial arriba: 0 preparación (levanta la caña), 1 vuelo.
+static mut UP_PHASE: [u8; 8] = [0; 8];
+/// Frames de la parte actual (sin contar el hitlag).
+static mut UP_T: [i32; 8] = [0; 8];
+/// Veces que corrió el estado (cuenta también el hitlag): el vigilante de emergencia.
+static mut UP_RAW: [i32; 8] = [0; 8];
+/// Frames que lleva esperando en el punto de agarre sin conseguir el borde.
+static mut UP_STAY: [i32; 8] = [0; 8];
+/// Frames seguidos sin acercarse al punto de agarre (algo lo frena, por ejemplo la pared), y la
+/// distancia que había el frame anterior.
+static mut UP_STUCK: [i32; 8] = [0; 8];
+static mut UP_PREV_D: [f32; 8] = [0.0; 8];
+/// Hacia dónde mira durante todo el especial arriba.
+static mut UP_LR: [f32; 8] = [1.0; 8];
+/// Hay un borde al alcance y se va hacia él.
+static mut UP_HAS_LEDGE: [bool; 8] = [false; 8];
+/// Esquina del borde (donde termina el piso del escenario).
+static mut UP_LEDGE_X: [f32; 8] = [0.0; 8];
+static mut UP_LEDGE_Y: [f32; 8] = [0.0; 8];
+/// Hacia qué lado queda "afuera" del borde (el lado donde está Tom Nook): 1.0 derecha, -1.0 izquierda.
+static mut UP_OUT: [f32; 8] = [1.0; 8];
+/// Punto donde Tom Nook se coloca para agarrar el borde.
+static mut UP_TX: [f32; 8] = [0.0; 8];
+static mut UP_TY: [f32; 8] = [0.0; 8];
 /// El cuerpo está inclinado por la caña (hay que enderezarlo al terminar).
-static mut ROD_TILT: [bool; 8] = [false; 8];
+static mut UP_TILT: [bool; 8] = [false; 8];
 
 /// Especial lateral en el piso: el agarre de carrera y el empujón siguen en marcha.
 static mut SIDE_LUNGE: [bool; 8] = [false; 8];
@@ -157,6 +185,12 @@ static mut SIDE_PHASE: [u8; 8] = [0; 8];
 static mut SIDE_T: [i32; 8] = [0; 8];
 /// Veces que corrió el estado (cuenta también el hitlag): el vigilante de emergencia.
 static mut SIDE_RAW: [i32; 8] = [0; 8];
+/// Hacia dónde va el especial lateral: siempre recto, hacia donde miraba antes de empezar.
+static mut SIDE_LR: [f32; 8] = [1.0; 8];
+
+/// Frames que lleva un especial "ya usado" cayendo, y frames seguidos sin que aprieten un especial.
+static mut FIZZLE_T: [i32; 8] = [0; 8];
+static mut FIZZLE_IDLE: [i32; 8] = [0; 8];
 
 /// Último estado visto de cada jugador y frames vistos, para el registro de diagnóstico.
 static mut LAST_STATUS: [i32; 8] = [-1; 8];
@@ -174,43 +208,6 @@ pub unsafe fn side_air_active(boma: *mut BattleObjectModuleAccessor) -> bool {
     SIDE_AIR[slot(boma)]
 }
 
-/// Estados de la caña: el principal, los de Canela (recoger, pescar, cortar...) y los del lazo al
-/// borde del juego. Mientras esté en cualquiera de ellos no se guarda la caña ni el hilo.
-unsafe fn is_rod_status(status: i32) -> bool {
-    status == *FIGHTER_STATUS_KIND_SPECIAL_S
-        || [
-            *FIGHTER_SHIZUE_STATUS_KIND_SPECIAL_S_START,
-            *FIGHTER_SHIZUE_STATUS_KIND_SPECIAL_S_REEL,
-            *FIGHTER_SHIZUE_STATUS_KIND_SPECIAL_S_HOOK,
-            *FIGHTER_SHIZUE_STATUS_KIND_SPECIAL_S_HIT,
-            *FIGHTER_SHIZUE_STATUS_KIND_SPECIAL_S_CATCH_WAIT,
-            *FIGHTER_SHIZUE_STATUS_KIND_SPECIAL_S_CUT,
-            *FIGHTER_SHIZUE_STATUS_KIND_SPECIAL_S_THROW,
-            *FIGHTER_SHIZUE_STATUS_KIND_SPECIAL_S_PICKUP,
-            *FIGHTER_SHIZUE_STATUS_KIND_SPECIAL_S_END,
-            *FIGHTER_STATUS_KIND_AIR_LASSO,
-            *FIGHTER_STATUS_KIND_AIR_LASSO_REACH,
-            *FIGHTER_STATUS_KIND_AIR_LASSO_HANG,
-            *FIGHTER_STATUS_KIND_AIR_LASSO_REWIND,
-            *FIGHTER_STATUS_KIND_AIR_LASSO_FAILURE,
-            *FIGHTER_STATUS_KIND_AIR_LASSO_LANDING,
-        ]
-        .contains(&status)
-}
-
-/// Estados de la caña en los que Tom Nook se mueve con el impulso y rige el vigilante. En los demás
-/// (el lazo al borde, el anzuelo en un rival, cortar...) el juego se encarga solo.
-unsafe fn is_rod_overlay(status: i32) -> bool {
-    [
-        *FIGHTER_STATUS_KIND_SPECIAL_S,
-        *FIGHTER_SHIZUE_STATUS_KIND_SPECIAL_S_START,
-        *FIGHTER_SHIZUE_STATUS_KIND_SPECIAL_S_REEL,
-        *FIGHTER_SHIZUE_STATUS_KIND_SPECIAL_S_HOOK,
-        *FIGHTER_SHIZUE_STATUS_KIND_SPECIAL_S_END,
-    ]
-    .contains(&status)
-}
-
 /// Estados por los que pasa el especial lateral en el piso: el estado del especial, el agarre de
 /// carrera, el jalón y la espera con el rival agarrado, y el lanzamiento.
 unsafe fn is_lunge_status(status: i32) -> bool {
@@ -226,7 +223,7 @@ unsafe fn is_lunge_status(status: i32) -> bool {
 }
 
 /// Estados en los que se recuperan los especiales de una sola vez por tiempo en el aire:
-/// agarrado a un borde o recibiendo un golpe.
+/// agarrado a un borde, recibiendo un golpe o saliendo de una vida.
 unsafe fn is_recovery_status(status: i32) -> bool {
     [
         *FIGHTER_STATUS_KIND_CLIFF_CATCH,
@@ -237,87 +234,278 @@ unsafe fn is_recovery_status(status: i32) -> bool {
         *FIGHTER_STATUS_KIND_DAMAGE_FLY,
         *FIGHTER_STATUS_KIND_DAMAGE_FLY_ROLL,
         *FIGHTER_STATUS_KIND_DAMAGE_FLY_METEOR,
+        *FIGHTER_STATUS_KIND_DEAD,
+        *FIGHTER_STATUS_KIND_REBIRTH,
     ]
     .contains(&status)
 }
 
-/// Un especial que no se puede repetir en el aire: se pasa directo a caer.
-unsafe extern "C" fn fizzle_loop(fighter: &mut L2CFighterCommon) -> L2CValue {
-    fighter.change_status((*FIGHTER_STATUS_KIND_FALL).into(), false.into());
-    1.into()
+// ---------------------------------------------------------------------------
+// Especiales ya usados en el aire.
+//
+// Cada frame, mientras Tom Nook está en el aire y ya usó el especial, se apaga la transición hacia
+// él y se borra el botón, así que el juego ni siquiera entra al estado. Si de todas formas entra (por
+// ejemplo porque el botón llegó antes de que corriera esto), `fizzle_loop` lo deja cayendo con
+// normalidad mientras sigan apretando un especial y recién sale cuando dejan de hacerlo. Así nunca
+// se alterna "caer / entrar al especial / caer..." cada frame, que dejaba al personaje congelado.
+// ---------------------------------------------------------------------------
+
+/// Frames seguidos sin apretar un especial para salir del estado "ya usado", y máximo de frames.
+const FIZZLE_IDLE_FRAMES: i32 = 4;
+const FIZZLE_MAX_FRAMES: i32 = 24;
+
+/// Borra los botones del especial arriba y del lateral de este frame.
+unsafe fn clear_hi_s_commands(boma: *mut BattleObjectModuleAccessor) {
+    ControlModule::clear_command_one(boma, *FIGHTER_PAD_COMMAND_CATEGORY1, *FIGHTER_PAD_CMD_CAT1_SPECIAL_HI);
+    ControlModule::clear_command_one(boma, *FIGHTER_PAD_COMMAND_CATEGORY1, *FIGHTER_PAD_CMD_CAT1_SPECIAL_S);
 }
 
-// ---------------------------------------------------------------------------
-// Especial arriba: la caña de pescar de Canela, para recuperarse.
-//
-// La caña es la de Canela tal cual: su animación, su anzuelo (que aquí no agarra rivales, ver
-// `rod.rs`) y su lazo al borde, que se engancha si hay un borde al alcance en el momento en que
-// sale el anzuelo. En el aire se le suma un impulso, que se puede ajustar con las constantes de
-// aquí:
-//   * Cuando sale el anzuelo (o, a más tardar, al frame `ROD_DASH_LATEST` del especial) Tom Nook
-//     sale disparado en diagonal hacia arriba durante `ROD_DASH_FRAMES` frames, frenando de a poco.
-//     La velocidad inicial es (`ROD_DASH_X`, `ROD_DASH_Y`) por frame; sumando el frenado recorre
-//     más o menos 42 de ancho y 57 de alto. La palanca lo cambia: hacia adelante / hacia arriba
-//     lo alarga y hacia atrás / hacia abajo lo acorta (`ROD_STEER_X`, `ROD_STEER_Y`).
-//   * Durante el impulso el juego busca un borde para engancharse (de `ROD_LEDGE_FROM` en adelante)
-//     y un golpe del cuerpo manda hacia arriba al rival que se cruce.
-//   * Al terminar (o si algo sale mal, ver los vigilantes) queda en caída especial: helpless.
-// En el piso es la caña de Canela sin impulso.
-// ---------------------------------------------------------------------------
+/// Empieza el "ya usado": Tom Nook cae con normalidad y no hace nada más.
+unsafe fn fizzle_begin(boma: *mut BattleObjectModuleAccessor, why: &str) {
+    let s = slot(boma);
+    FIZZLE_T[s] = 0;
+    FIZZLE_IDLE[s] = 0;
+    clear_hi_s_commands(boma);
+    set_situation(boma, is_grounded(boma));
+    MotionModule::change_motion(boma, Hash40::new("fall"), 0.0, 1.0, false, 0.0, false, false);
+    log(&format!("jugador {}: especial ya usado en el aire, no se hace ({})", s, why));
+}
 
-const ROD_MOTION_AIR: &str = "special_air_s_start";
-const ROD_DASH_FRAMES: i32 = 30;
-const ROD_DASH_X: f32 = 2.8;
-const ROD_DASH_Y: f32 = 3.8;
-const ROD_STEER_X: f32 = 0.5;
-const ROD_STEER_Y: f32 = 0.3;
-const ROD_DASH_EARLIEST: i32 = 12;
-const ROD_DASH_LATEST: i32 = 44;
-/// Frame de la animación en que el script de Canela suelta el anzuelo.
-const ROD_SHOOT_FRAME: f32 = 25.0;
-/// A partir de qué frame del impulso se busca un borde.
-const ROD_LEDGE_FROM: i32 = 6;
-/// Frames que se queda quieto (todavía buscando borde) al terminar el impulso.
-const ROD_TAIL: i32 = 3;
-/// Cuánto se inclina hacia atrás el cuerpo en el aire (en grados) para que el brazo con la caña
-/// apunte hacia arriba, y en cuántos frames llega. Con 0 no se inclina.
-const ROD_TILT_DEG: f32 = 50.0;
-const ROD_TILT_FRAMES: i32 = 14;
-/// Vigilantes: frames de juego y revisiones máximos en los estados de la caña. Si se pasan, se corta.
-const ROD_MAX_T: i32 = 220;
-const ROD_MAX_RAW: i32 = 360;
-
-/// Estado del especial arriba: no hace nada propio, deja la marca y pasa al estado del especial
-/// lateral, que es donde vive la caña.
-unsafe extern "C" fn special_hi_main(fighter: &mut L2CFighterCommon) -> L2CValue {
+unsafe extern "C" fn fizzle_loop(fighter: &mut L2CFighterCommon) -> L2CValue {
     let boma = fighter.module_accessor;
     let s = slot(boma);
-    if !is_grounded(boma) {
-        if ROD_AIR_USED[s] {
-            return fighter.sub_shift_status_main(L2CValue::Ptr(fizzle_loop as *const () as _));
-        }
-        ROD_AIR_USED[s] = true;
+    FIZZLE_T[s] += 1;
+
+    let flags = ControlModule::get_command_flag_cat(boma, *FIGHTER_PAD_COMMAND_CATEGORY1);
+    let specials = *FIGHTER_PAD_CMD_CAT1_FLAG_SPECIAL_N
+        | *FIGHTER_PAD_CMD_CAT1_FLAG_SPECIAL_S
+        | *FIGHTER_PAD_CMD_CAT1_FLAG_SPECIAL_HI
+        | *FIGHTER_PAD_CMD_CAT1_FLAG_SPECIAL_LW;
+    if flags & specials != 0 {
+        FIZZLE_IDLE[s] = 0;
+    } else {
+        FIZZLE_IDLE[s] += 1;
     }
-    ROD_REQUEST[s] = true;
-    fighter.sub_shift_status_main(L2CValue::Ptr(to_rod_loop as *const () as _))
+    clear_hi_s_commands(boma);
+
+    if is_grounded(boma) {
+        fighter.change_status((*FIGHTER_STATUS_KIND_WAIT).into(), false.into());
+        return 1.into();
+    }
+    if FIZZLE_IDLE[s] >= FIZZLE_IDLE_FRAMES || FIZZLE_T[s] >= FIZZLE_MAX_FRAMES {
+        fighter.change_status((*FIGHTER_STATUS_KIND_FALL).into(), false.into());
+        return 1.into();
+    }
+    0.into()
 }
 
-unsafe extern "C" fn to_rod_loop(fighter: &mut L2CFighterCommon) -> L2CValue {
-    fighter.change_status((*FIGHTER_STATUS_KIND_SPECIAL_S).into(), false.into());
-    1.into()
+/// Cada frame: apaga la entrada a los especiales de arriba y lateral que ya se usaron en el aire.
+unsafe fn block_used_specials(boma: *mut BattleObjectModuleAccessor, status: i32) {
+    if is_grounded(boma) {
+        return;
+    }
+    let s = slot(boma);
+    if UP_USED[s] && status != *FIGHTER_STATUS_KIND_SPECIAL_HI {
+        WorkModule::unable_transition_term(boma, *FIGHTER_STATUS_TRANSITION_TERM_ID_CONT_SPECIAL_HI);
+        ControlModule::clear_command_one(boma, *FIGHTER_PAD_COMMAND_CATEGORY1, *FIGHTER_PAD_CMD_CAT1_SPECIAL_HI);
+    }
+    if SIDE_AIR_USED[s] && status != *FIGHTER_STATUS_KIND_SPECIAL_S {
+        WorkModule::unable_transition_term(boma, *FIGHTER_STATUS_TRANSITION_TERM_ID_CONT_SPECIAL_S);
+        ControlModule::clear_command_one(boma, *FIGHTER_PAD_COMMAND_CATEGORY1, *FIGHTER_PAD_CMD_CAT1_SPECIAL_S);
+    }
 }
 
-/// Empieza la cuenta de la caña de este jugador.
-unsafe fn rod_begin(s: usize) {
-    ROD_ACTIVE[s] = true;
-    ROD_T[s] = 0;
-    ROD_RAW[s] = 0;
-    ROD_DASH[s] = -1;
-    ROD_OUT[s] = 0;
-    ROD_SETUP[s] = -1;
+// ---------------------------------------------------------------------------
+// Especial arriba: recuperación automática con la caña.
+//
+// El estado es completamente mío: reproduce la animación de lanzar la caña de Canela (que crea la
+// caña en la mano) pero no pasa por los estados de la caña, y corre con contadores propios, un
+// vigilante y salidas garantizadas, así que no puede quedarse quieto.
+//
+//   0. Preparación (`UP_PREP_FRAMES` frames): Tom Nook se queda en el lugar, mira hacia el borde (si
+//      lo hay) y levanta la caña; el cuerpo se inclina hacia atrás (`UP_TILT_DEG`) para que apunte
+//      hacia arriba. Ya en este momento el juego puede darle el borde.
+//   1. Vuelo: sale disparado a `UP_SPEED` unidades por frame.
+//        * Con un borde al alcance (lo busca al empezar, con rayos del escenario, hasta unas 125
+//          unidades) vuela solo hasta el punto de agarre, un poco afuera y debajo de la esquina.
+//          Si está debajo del escenario sale primero hacia afuera para no chocar con él.
+//        * Sin borde, sube en diagonal hacia donde mira (la palanca lo alarga o lo acorta).
+//      Mientras vuela, el juego busca el borde cada frame con un alcance ampliado (el del lazo de la
+//      caña de Canela) y lo agarra en cuanto lo tiene. Un golpe del cuerpo manda hacia arriba al
+//      rival que se cruce.
+//   Si no consigue el borde (o algo sale mal) pasa a caída especial: helpless, sin recuperarse.
+// ---------------------------------------------------------------------------
+
+const UP_MOTION_AIR: &str = "special_air_s_start";
+const UP_MOTION_GROUND: &str = "special_s_start";
+/// Frames de preparación y velocidad de la animación mientras tanto.
+const UP_PREP_FRAMES: i32 = 7;
+const UP_PREP_RATE: f32 = 2.6;
+/// Velocidad del vuelo (unidades por frame) y frames máximos del vuelo hacia un borde. Con esto el
+/// alcance es de unas 130 unidades en línea recta.
+const UP_SPEED: f32 = 3.6;
+const UP_LEDGE_FRAMES: i32 = 38;
+/// Vuelo sin borde: frames, y proporción horizontal / vertical de la diagonal (45° de subida),
+/// junto con cuánto cambia la palanca cada una. Sin tocar la palanca recorre unas 75 unidades de
+/// ancho y 77 de alto.
+const UP_FREE_FRAMES: i32 = 30;
+const UP_FREE_X: f32 = 0.70;
+const UP_FREE_Y: f32 = 0.71;
+const UP_STEER_X: f32 = 0.5;
+const UP_STEER_Y: f32 = 0.3;
+/// Dónde se coloca para agarrar el borde: cuánto afuera de la esquina y cuánto más abajo (la esquina
+/// queda más o menos a la altura de las manos). Si llega y el juego aún no se lo da, se arrima de a poco.
+const UP_GRAB_OFF_X: f32 = 7.0;
+const UP_GRAB_OFF_Y: f32 = 10.0;
+const UP_CREEP: f32 = 0.8;
+/// A qué distancia del punto de agarre se considera que llegó, y frames que espera ahí.
+const UP_ARRIVE: f32 = 1.5;
+const UP_STAY_MAX: i32 = 5;
+/// Frames seguidos sin acercarse al punto de agarre para darlo por perdido.
+const UP_STUCK_MAX: i32 = 6;
+/// Si no hay borde al alcance y la palanca está quieta, mira hacia el centro del escenario cuando
+/// está al menos a esta distancia del centro.
+const UP_CENTER_MIN: f32 = 40.0;
+/// Cuánto se inclina hacia atrás el cuerpo (en grados) para que el brazo con la caña apunte hacia
+/// arriba, y en cuántos frames llega. Con 0 no se inclina.
+const UP_TILT_DEG: f32 = 50.0;
+const UP_TILT_FRAMES: i32 = 6;
+/// Vigilante: veces que puede correr el estado antes de cortarlo (la preparación más el vuelo más
+/// largo caben de sobra).
+const UP_MAX_RAW: i32 = 130;
+
+/// Búsqueda del borde: hasta dónde mira hacia los lados, cuánto abajo y cuánto arriba de Tom Nook
+/// busca el final de una pared del escenario, y cada cuánto prueba un rayo.
+const SCAN_X: f32 = 125.0;
+const SCAN_BELOW: f32 = 60.0;
+const SCAN_ABOVE: f32 = 100.0;
+const SCAN_STEP: f32 = 5.0;
+
+/// Tira un rayo del escenario desde (`ox`, `oy`) con el vector (`dx`, `dy`). Devuelve dónde pega.
+unsafe fn ray_hit(boma: *mut BattleObjectModuleAccessor, ox: f32, oy: f32, dx: f32, dy: f32) -> Option<(f32, f32)> {
+    let from = Vector2f { x: ox, y: oy };
+    let dir = Vector2f { x: dx, y: dy };
+    let mut hit = Vector2f { x: 0.0, y: 0.0 };
+    if GroundModule::ray_check_hit_pos(boma, &from, &dir, &mut hit, true) {
+        Some((hit.x, hit.y))
+    } else {
+        None
+    }
 }
 
-/// Guarda la caña (y el hilo, si lo hubiera) cuando el movimiento ya terminó o lo cortó un golpe.
+/// Dada una tira de rayos horizontales que pegaron hasta la altura `ry` (en `rx`) y dejaron de pegar
+/// en `miss_y`, afina dónde termina la pared y comprueba que encima haya piso (o sea, que es una
+/// esquina de borde). Devuelve la esquina (x, y).
+unsafe fn corner_of_run(
+    boma: *mut BattleObjectModuleAccessor,
+    px: f32,
+    side: f32,
+    reach: f32,
+    ry: f32,
+    rx: f32,
+    miss_y: f32,
+) -> Option<(f32, f32)> {
+    let mut lo = ry;
+    let mut lo_x = rx;
+    let mut hi = miss_y;
+    for _ in 0..4 {
+        let mid = (lo + hi) * 0.5;
+        if let Some((hx, _)) = ray_hit(boma, px, mid, reach, 0.0) {
+            lo = mid;
+            lo_x = hx;
+        } else {
+            hi = mid;
+        }
+    }
+    // Encima de la pared tiene que haber piso, un poco hacia adentro del escenario.
+    for inward in [2.5_f32, 6.0] {
+        if let Some((_, fy)) = ray_hit(boma, lo_x + side * inward, lo + 6.0, 0.0, -10.0) {
+            if (fy - lo).abs() <= 3.0 {
+                return Some((lo_x, fy));
+            }
+        }
+    }
+    None
+}
+
+/// Busca hacia el lado `side` (1.0 derecha, -1.0 izquierda) las esquinas de borde: va subiendo con
+/// rayos horizontales y cada vez que una tira de rayos que pegaban deja de pegar, esa altura es el
+/// final de una pared; si encima hay piso, es una esquina. De todas las esquinas devuelve la que
+/// deja el punto de agarre más cerca de Tom Nook.
+unsafe fn scan_side(boma: *mut BattleObjectModuleAccessor, px: f32, py: f32, side: f32) -> Option<(f32, f32)> {
+    let reach = side * SCAN_X;
+    let mut best: Option<(f32, f32, f32)> = None; // (distancia al punto de agarre, x, y)
+    let mut run: Option<(f32, f32)> = None; // (y, x) del último rayo que pegó en la tira de ahora
+
+    let mut y = py - SCAN_BELOW;
+    let top = py + SCAN_ABOVE;
+    while y <= top {
+        match ray_hit(boma, px, y, reach, 0.0) {
+            Some((hx, _)) => run = Some((y, hx)),
+            None => {
+                if let Some((ry, rx)) = run.take() {
+                    if let Some((cx, cy)) = corner_of_run(boma, px, side, reach, ry, rx, y) {
+                        let tx = cx - side * UP_GRAB_OFF_X;
+                        let ty = cy - UP_GRAB_OFF_Y;
+                        let d = ((tx - px) * (tx - px) + (ty - py) * (ty - py)).sqrt();
+                        let better = match best {
+                            Some((bd, _, _)) => d < bd,
+                            None => true,
+                        };
+                        if better {
+                            best = Some((d, cx, cy));
+                        }
+                    }
+                }
+            }
+        }
+        y += SCAN_STEP;
+    }
+    // Una tira que sigue pegando hasta arriba de todo es una pared más alta de lo que se ve: no cuenta.
+    best.map(|(_, x, y)| (x, y))
+}
+
+/// Elige el borde más cercano al alcance del vuelo. `prefer` (hacia donde mira Tom Nook) desempata.
+/// Devuelve la esquina (x, y) y el lado en que está el escenario.
+unsafe fn find_ledge(boma: *mut BattleObjectModuleAccessor, px: f32, py: f32, prefer: f32) -> Option<(f32, f32, f32)> {
+    let reach = UP_SPEED * (UP_LEDGE_FRAMES as f32) * 0.95;
+    let mut best: Option<(f32, f32, f32, f32)> = None; // (costo, x, y, lado)
+    for side in [-1.0_f32, 1.0] {
+        if let Some((lx, ly)) = scan_side(boma, px, py, side) {
+            let tx = lx - side * UP_GRAB_OFF_X;
+            let ty = ly - UP_GRAB_OFF_Y;
+            let dist = ((tx - px) * (tx - px) + (ty - py) * (ty - py)).sqrt();
+            if dist > reach {
+                continue;
+            }
+            let cost = dist - if side == prefer { 8.0 } else { 0.0 };
+            let better = match best {
+                Some((c, _, _, _)) => cost < c,
+                None => true,
+            };
+            if better {
+                best = Some((cost, lx, ly, side));
+            }
+        }
+    }
+    best.map(|(_, x, y, side)| (x, y, side))
+}
+
+/// Inclina el cuerpo hacia atrás `deg` grados (el brazo con la caña sube con él).
+unsafe fn tilt_set(boma: *mut BattleObjectModuleAccessor, s: usize, deg: f32) {
+    PostureModule::set_rot(boma, &Vector3f { x: -deg, y: 0.0, z: 0.0 }, 0);
+    UP_TILT[s] = true;
+}
+
+/// Endereza el cuerpo si estaba inclinado por la caña.
+unsafe fn tilt_reset(boma: *mut BattleObjectModuleAccessor, s: usize) {
+    if UP_TILT[s] {
+        PostureModule::set_rot(boma, &Vector3f { x: 0.0, y: 0.0, z: 0.0 }, 0);
+        UP_TILT[s] = false;
+    }
+}
+
+/// Guarda la caña (y el hilo, si lo hubiera).
 unsafe fn rod_cleanup(boma: *mut BattleObjectModuleAccessor) {
     for article in [*FIGHTER_SHIZUE_GENERATE_ARTICLE_FISHINGROD, *FIGHTER_SHIZUE_GENERATE_ARTICLE_FISHINGLINE] {
         if ArticleModule::is_exist(boma, article) {
@@ -326,168 +514,280 @@ unsafe fn rod_cleanup(boma: *mut BattleObjectModuleAccessor) {
     }
 }
 
-/// Inclina el cuerpo hacia atrás `deg` grados (el brazo con la caña sube con él).
-unsafe fn tilt_set(boma: *mut BattleObjectModuleAccessor, s: usize, deg: f32) {
-    PostureModule::set_rot(boma, &Vector3f { x: -deg, y: 0.0, z: 0.0 }, 0);
-    ROD_TILT[s] = true;
-}
-
-/// Endereza el cuerpo si estaba inclinado por la caña.
-unsafe fn tilt_reset(boma: *mut BattleObjectModuleAccessor, s: usize) {
-    if ROD_TILT[s] {
-        PostureModule::set_rot(boma, &Vector3f { x: 0.0, y: 0.0, z: 0.0 }, 0);
-        ROD_TILT[s] = false;
-    }
-}
-
-/// La caña ya terminó del todo: se apaga la cuenta y se guardan la caña y el hilo.
-unsafe fn rod_end(boma: *mut BattleObjectModuleAccessor, s: usize) {
-    log(&format!("jugador {}: caña terminada (T={}, impulso={})", s, ROD_T[s], ROD_DASH[s]));
-    ROD_ACTIVE[s] = false;
-    ROD_T[s] = 0;
-    ROD_RAW[s] = 0;
-    ROD_DASH[s] = -1;
-    ROD_OUT[s] = 0;
-    ROD_SETUP[s] = -1;
+/// El especial arriba terminó (por cualquier motivo): se apaga todo lo que dejó puesto.
+unsafe fn up_end(boma: *mut BattleObjectModuleAccessor, s: usize, status: i32) {
+    log(&format!("jugador {}: especial arriba terminado (estado ahora {:#x}, parte {}, T={})", s, status, UP_PHASE[s], UP_T[s]));
+    UP_ACTIVE[s] = false;
+    UP_HAS_LEDGE[s] = false;
     tilt_reset(boma, s);
+    AttackModule::clear_all(boma);
+    GroundModule::select_cliff_hangdata(boma, *FIGHTER_CLIFF_HANG_DATA_DEFAULT as u32);
     rod_cleanup(boma);
 }
 
-/// Corta la caña desde aquí: de pie si está en el piso, en caída especial (helpless) en el aire.
-unsafe fn rod_force_exit(fighter: &mut L2CFighterCommon, s: usize, why: &str) {
-    let boma = fighter.module_accessor;
-    AttackModule::clear_all(boma);
-    ROD_SETUP[s] = -1;
-    tilt_reset(boma, s);
-    let next = if is_grounded(boma) { *FIGHTER_STATUS_KIND_WAIT } else { *FIGHTER_STATUS_KIND_FALL_SPECIAL };
-    log(&format!(
-        "jugador {}: caña cortada ({}), T={}, impulso={}, estado {:#x} -> {:#x}",
-        s, why, ROD_T[s], ROD_DASH[s], StatusModule::status_kind(boma), next
-    ));
-    fighter.change_status(next.into(), false.into());
+/// Cada frame: si el especial arriba terminó, lo limpia; si el cuerpo quedó inclinado, lo endereza.
+unsafe fn up_janitor(boma: *mut BattleObjectModuleAccessor, status: i32) {
+    let s = slot(boma);
+    if UP_ACTIVE[s] && status != *FIGHTER_STATUS_KIND_SPECIAL_HI {
+        up_end(boma, s, status);
+    } else if !UP_ACTIVE[s] && UP_TILT[s] {
+        tilt_reset(boma, s);
+    }
 }
 
-/// Cada frame mientras la caña está en marcha: reparte el impulso en el aire, busca borde y la
-/// termina a tiempo.
-unsafe fn rod_frame(fighter: &mut L2CFighterCommon, status: i32) {
+/// Termina el especial arriba sin el borde: caída especial (helpless), sin recuperarse.
+unsafe fn up_fail(fighter: &mut L2CFighterCommon, s: usize, why: &str) -> L2CValue {
+    let boma = fighter.module_accessor;
+    log(&format!(
+        "jugador {}: el especial arriba no agarró el borde ({}), parte {}, T={}, posición ({:.1}, {:.1})",
+        s, why, UP_PHASE[s], UP_T[s], PostureModule::pos_x(boma), PostureModule::pos_y(boma)
+    ));
+    AttackModule::clear_all(boma);
+    tilt_reset(boma, s);
+    // Se frena el vuelo: en la caída especial no conserva toda la velocidad.
+    set_speed(boma, 0.0, 0.0);
+    fighter.change_status((*FIGHTER_STATUS_KIND_FALL_SPECIAL).into(), false.into());
+    1.into()
+}
+
+/// Estado del especial arriba.
+unsafe extern "C" fn special_hi_main(fighter: &mut L2CFighterCommon) -> L2CValue {
+    let boma = fighter.module_accessor;
+    let s = slot(boma);
+    let grounded = is_grounded(boma);
+
+    // Ya lo usó en este tiempo en el aire: no se hace (la entrada se bloquea antes, esto es la red).
+    if !grounded && UP_USED[s] {
+        fizzle_begin(boma, "arriba");
+        return fighter.sub_shift_status_main(L2CValue::Ptr(fizzle_loop as *const () as _));
+    }
+    UP_USED[s] = true;
+    UP_ACTIVE[s] = true;
+    UP_PHASE[s] = 0;
+    UP_T[s] = 0;
+    UP_RAW[s] = 0;
+    UP_STAY[s] = 0;
+    UP_STUCK[s] = 0;
+    UP_HAS_LEDGE[s] = false;
+
+    // Hacia dónde mira: el frente de antes del especial (la palanca puede haberlo dado vuelta); si
+    // en el aire aprietan fuerte hacia un lado, hacia ese lado.
+    let mut lr = if LAST_LR[s] != 0.0 { LAST_LR[s] } else { PostureModule::lr(boma) };
+    let stick = ControlModule::get_stick_x(boma);
+    if !grounded && stick.abs() >= 0.5 {
+        lr = if stick > 0.0 { 1.0 } else { -1.0 };
+    }
+
+    // En el aire busca el borde más cercano; en el piso no hace falta recuperarse.
+    let px = PostureModule::pos_x(boma);
+    let py = PostureModule::pos_y(boma);
+    if !grounded {
+        if let Some((lx, ly, side)) = find_ledge(boma, px, py, lr) {
+            UP_HAS_LEDGE[s] = true;
+            UP_LEDGE_X[s] = lx;
+            UP_LEDGE_Y[s] = ly;
+            UP_OUT[s] = -side;
+            UP_TX[s] = lx - side * UP_GRAB_OFF_X;
+            UP_TY[s] = ly - UP_GRAB_OFF_Y;
+            lr = side;
+        } else if stick.abs() < 0.5 && px.abs() > UP_CENTER_MIN {
+            // Sin borde a la vista y sin palanca: hacia el centro del escenario, que es de donde
+            // hay que volver.
+            lr = if px > 0.0 { -1.0 } else { 1.0 };
+        }
+    }
+    UP_LR[s] = lr;
+    face(boma, lr);
+
+    log(&format!(
+        "jugador {}: empieza el especial arriba (en el piso: {}, posición ({:.1}, {:.1}), mira {}, borde: {})",
+        s,
+        grounded,
+        px,
+        py,
+        lr,
+        if UP_HAS_LEDGE[s] {
+            format!("esquina ({:.1}, {:.1}), punto de agarre ({:.1}, {:.1})", UP_LEDGE_X[s], UP_LEDGE_Y[s], UP_TX[s], UP_TY[s])
+        } else {
+            "ninguno".to_string()
+        }
+    ));
+
+    // Preparación: se queda en el lugar levantando la caña.
+    set_situation(boma, grounded);
+    KineticModule::clear_speed_all(boma);
+    GroundModule::set_cliff_check(boma, smash::app::GroundCliffCheckKind(*GROUND_CLIFF_CHECK_KIND_ALWAYS_BOTH_SIDES));
+    let motion = if grounded { UP_MOTION_GROUND } else { UP_MOTION_AIR };
+    MotionModule::change_motion(boma, Hash40::new(motion), 0.0, 1.0, false, 0.0, false, false);
+
+    fighter.sub_shift_status_main(L2CValue::Ptr(up_loop as *const () as _))
+}
+
+/// Pasa de la preparación al vuelo.
+unsafe fn up_start_flight(fighter: &mut L2CFighterCommon, s: usize) {
+    let boma = fighter.module_accessor;
+    if is_grounded(boma) {
+        StatusModule::set_situation_kind(boma, smash::app::SituationKind(*SITUATION_KIND_AIR), false);
+        MotionModule::change_motion_inherit_frame_keep_rate(boma, Hash40::new(UP_MOTION_AIR), -1.0, 1.0, 0.0);
+    }
+    GroundModule::correct(boma, smash::app::GroundCorrectKind(*GROUND_CORRECT_KIND_AIR));
+    GroundModule::set_cliff_check(boma, smash::app::GroundCliffCheckKind(*GROUND_CLIFF_CHECK_KIND_ALWAYS_BOTH_SIDES));
+    // Alcance de borde ampliado: el del lazo de la caña de Canela.
+    GroundModule::select_cliff_hangdata(boma, *FIGHTER_SHIZUE_CLIFF_HANG_DATA_SPECIAL_S as u32);
+    KineticModule::change_kinetic(boma, *FIGHTER_KINETIC_TYPE_FALL);
+    MotionModule::set_rate(boma, 1.0);
+    AttackModule::clear_all(boma);
+    super::acmd::specials::rod_dash_hits(&mut fighter.fighter_base.agent_base);
+    UP_PHASE[s] = 1;
+    UP_T[s] = 0;
+    UP_STAY[s] = 0;
+    UP_STUCK[s] = 0;
+    UP_PREV_D[s] = f32::MAX;
+    log(&format!("jugador {}: empieza el vuelo del especial arriba", s));
+}
+
+/// Velocidad del vuelo en este frame, y si ya llegó al punto de agarre.
+unsafe fn up_velocity(boma: *mut BattleObjectModuleAccessor, s: usize, px: f32, py: f32, tf: i32) -> (f32, f32, bool) {
+    if UP_HAS_LEDGE[s] {
+        let out = UP_OUT[s];
+        // ¿Debajo del escenario (más adentro que la esquina y más abajo)? Entonces primero sale hacia
+        // afuera, subiendo un poco, para no chocar con él.
+        let rel = (px - UP_LEDGE_X[s]) * out;
+        if rel < 0.0 && py < UP_LEDGE_Y[s] - 3.0 {
+            UP_STUCK[s] = 0;
+            UP_PREV_D[s] = f32::MAX;
+            return (out * UP_SPEED * 0.9, UP_SPEED * 0.4, false);
+        }
+        // Recto hasta el punto de agarre, frenando para no pasarse.
+        let ex = UP_TX[s] - px;
+        let ey = UP_TY[s] - py;
+        let d = (ex * ex + ey * ey).sqrt();
+        // ¿Se acerca? Si algo lo frena (la pared, por ejemplo) no tiene sentido seguir empujando.
+        if d > UP_PREV_D[s] - 0.3 && d >= UP_ARRIVE {
+            UP_STUCK[s] += 1;
+        } else {
+            UP_STUCK[s] = 0;
+        }
+        UP_PREV_D[s] = d;
+        if d < 0.8 {
+            return (0.0, 0.0, true);
+        }
+        let v = UP_SPEED.min(d);
+        return (ex / d * v, ey / d * v, d < UP_ARRIVE);
+    }
+
+    // Sin borde: diagonal hacia donde mira, frenando al final. La palanca la alarga o la acorta.
+    let lr = UP_LR[s];
+    let sx = ControlModule::get_stick_x(boma) * lr;
+    let sy = ControlModule::get_stick_y(boma);
+    let remain = (UP_FREE_FRAMES - tf).max(0);
+    let k = if remain < 6 { 0.45 + 0.55 * (remain as f32) / 6.0 } else { 1.0 };
+    (
+        lr * UP_SPEED * UP_FREE_X * k * (1.0 + UP_STEER_X * sx),
+        UP_SPEED * UP_FREE_Y * k * (1.0 + UP_STEER_Y * sy),
+        false,
+    )
+}
+
+/// El especial arriba, un frame por vez.
+unsafe extern "C" fn up_loop(fighter: &mut L2CFighterCommon) -> L2CValue {
     let boma = fighter.module_accessor;
     let s = slot(boma);
 
-    // El cuerpo solo está inclinado mientras la caña está en el aire y en sus estados principales.
-    if ROD_TILT[s] && !(ROD_ACTIVE[s] && is_rod_overlay(status) && !is_grounded(boma)) {
-        tilt_reset(boma, s);
+    // Vigilante: pase lo que pase, este estado no dura más que esto.
+    UP_RAW[s] += 1;
+    if UP_RAW[s] > UP_MAX_RAW {
+        return up_fail(fighter, s, "vigilante");
     }
-    if !ROD_ACTIVE[s] {
-        return;
-    }
-
-    // ¿Sigue en algún estado de la caña? Si ya salió (terminó, lo golpearon, agarró un borde...) se
-    // espera unos frames antes de guardar la caña, por si el juego pasa por un estado intermedio.
-    if !is_rod_status(status) {
-        ROD_OUT[s] += 1;
-        if ROD_OUT[s] >= 3 {
-            rod_end(boma, s);
-        }
-        return;
-    }
-    ROD_OUT[s] = 0;
-
-    // Vigilantes (valen en todos los estados de la caña): no puede durar más que esto.
-    ROD_RAW[s] += 1;
-    if ROD_RAW[s] > ROD_MAX_RAW {
-        rod_force_exit(fighter, s, "vigilante de revisiones");
-        return;
-    }
-    // El hitlag no cuenta (el movimiento tampoco avanza).
+    // Siempre mira hacia donde empezó.
+    face(boma, UP_LR[s]);
+    // El hitlag no cuenta.
     if frozen(boma) {
-        return;
+        return 0.into();
     }
-    ROD_T[s] += 1;
-    let t = ROD_T[s];
-    if t > ROD_MAX_T {
-        rod_force_exit(fighter, s, "vigilante de frames");
-        return;
+    UP_T[s] += 1;
+    let t = UP_T[s];
+
+    // La caña se levanta: el cuerpo se inclina hacia atrás.
+    if UP_TILT_DEG > 0.0 {
+        let total = if UP_PHASE[s] == 0 { t } else { t + UP_PREP_FRAMES };
+        let k = ((total as f32) / (UP_TILT_FRAMES as f32)).min(1.0);
+        tilt_set(boma, s, UP_TILT_DEG * k);
     }
 
-    // El lazo al borde, el anzuelo en un rival, cortar...: el juego se encarga solo.
-    if !is_rod_overlay(status) {
-        return;
-    }
-
-    // En el piso es la caña de Canela, sin impulso.
-    if is_grounded(boma) {
-        if ROD_DASH[s] >= 0 {
-            rod_force_exit(fighter, s, "aterrizó durante el impulso");
+    if UP_PHASE[s] == 0 {
+        // Preparación: quieto (sin gravedad) mientras la animación de la caña avanza rápido.
+        if !is_grounded(boma) {
+            set_speed(boma, 0.0, 0.0);
         }
-        return;
-    }
-
-    // En el aire el cuerpo se inclina hacia atrás desde que empieza la caña, así el brazo con la
-    // caña apunta hacia arriba.
-    if ROD_TILT_DEG > 0.0 {
-        let k = ((t as f32) / (ROD_TILT_FRAMES as f32)).min(1.0);
-        tilt_set(boma, s, ROD_TILT_DEG * k);
-    }
-
-    // El impulso empieza cuando sale el anzuelo.
-    if ROD_DASH[s] < 0 {
-        let cast_over = WorkModule::is_flag(boma, *FIGHTER_SHIZUE_STATUS_WORK_ID_SPECIAL_S_FLAG_SHOOT)
-            || status == *FIGHTER_SHIZUE_STATUS_KIND_SPECIAL_S_REEL
-            || (MotionModule::motion_kind(boma) == hash40(ROD_MOTION_AIR)
-                && MotionModule::frame(boma) >= ROD_SHOOT_FRAME + 1.0);
-        if t < ROD_DASH_EARLIEST || (!cast_over && t < ROD_DASH_LATEST) {
-            return;
-        }
-        ROD_DASH[s] = 0;
-        log(&format!(
-            "jugador {}: empieza el impulso (T={}, estado {:#x}, anzuelo={})",
-            s, t, status, cast_over
-        ));
-    }
-
-    let d = ROD_DASH[s];
-    if d >= ROD_DASH_FRAMES + ROD_TAIL {
-        rod_force_exit(fighter, s, "terminó el impulso");
-        return;
-    }
-
-    // Cada vez que el juego cambia de estado (lanzar, recoger...) se vuelve a dejar libre el
-    // movimiento y a crear los golpes del cuerpo, que se borran con el cambio.
-    if d < ROD_DASH_FRAMES && ROD_SETUP[s] != status {
-        GroundModule::correct(boma, smash::app::GroundCorrectKind(*GROUND_CORRECT_KIND_AIR));
-        GroundModule::set_cliff_check(boma, smash::app::GroundCliffCheckKind(*GROUND_CLIFF_CHECK_KIND_ALWAYS));
-        KineticModule::change_kinetic(boma, *FIGHTER_KINETIC_TYPE_FALL);
-        AttackModule::clear_all(boma);
-        super::acmd::specials::rod_dash_hits(&mut fighter.fighter_base.agent_base);
-        ROD_SETUP[s] = status;
-    }
-
-    if d < ROD_DASH_FRAMES {
-        let lr = PostureModule::lr(boma);
-        let k = 1.0 - (d as f32) / (ROD_DASH_FRAMES as f32);
-        let sx = ControlModule::get_stick_x(boma) * lr;
-        let sy = ControlModule::get_stick_y(boma);
-        let vx = lr * ROD_DASH_X * k * (1.0 + ROD_STEER_X * sx);
-        let vy = ROD_DASH_Y * k * (1.0 + ROD_STEER_Y * sy);
-        set_speed(boma, vx, vy);
-    } else {
-        set_speed(boma, 0.0, 0.0);
-        if ROD_SETUP[s] >= 0 {
-            AttackModule::clear_all(boma);
-            ROD_SETUP[s] = -1;
-        }
-    }
-
-    // Busca un borde al que engancharse.
-    if d >= ROD_LEDGE_FROM {
+        MotionModule::set_rate(boma, UP_PREP_RATE);
+        // El juego ya puede darle el borde si está al lado.
         WorkModule::enable_transition_term_group(boma, *FIGHTER_STATUS_TRANSITION_GROUP_CHK_AIR_CLIFF);
-        fighter.sub_transition_group_check_air_cliff();
+        if !is_grounded(boma) && fighter.sub_transition_group_check_air_cliff().get_bool() {
+            log(&format!("jugador {}: agarró el borde en la preparación", s));
+            return 1.into();
+        }
+        if t >= UP_PREP_FRAMES {
+            up_start_flight(fighter, s);
+        }
+        return 0.into();
     }
-    ROD_DASH[s] = d + 1;
+
+    // Vuelo.
+    if is_grounded(boma) && t > 3 {
+        // Tocó el piso volando (por ejemplo, subió contra el escenario): termina sin recuperarse.
+        log(&format!("jugador {}: el especial arriba tocó el piso (T={})", s, t));
+        AttackModule::clear_all(boma);
+        tilt_reset(boma, s);
+        fighter.change_status((*FIGHTER_STATUS_KIND_LANDING_FALL_SPECIAL).into(), false.into());
+        return 1.into();
+    }
+
+    // ¿El juego le da el borde? (Se pregunta con la posición del frame anterior.)
+    WorkModule::enable_transition_term_group(boma, *FIGHTER_STATUS_TRANSITION_GROUP_CHK_AIR_CLIFF);
+    if fighter.sub_transition_group_check_air_cliff().get_bool() {
+        log(&format!(
+            "jugador {}: agarró el borde (T={}, posición ({:.1}, {:.1}))",
+            s,
+            t,
+            PostureModule::pos_x(boma),
+            PostureModule::pos_y(boma)
+        ));
+        return 1.into();
+    }
+
+    let px = PostureModule::pos_x(boma);
+    let py = PostureModule::pos_y(boma);
+    let (vx, vy, arrived) = up_velocity(boma, s, px, py, t);
+    set_speed(boma, vx, vy);
+
+    if UP_HAS_LEDGE[s] {
+        if UP_STUCK[s] >= UP_STUCK_MAX {
+            return up_fail(fighter, s, "algo lo frena");
+        }
+        if arrived {
+            // Llegó al punto de agarre y el juego todavía no se lo da: se arrima un poco a la pared.
+            UP_STAY[s] += 1;
+            UP_TX[s] += UP_OUT[s] * -UP_CREEP;
+            if UP_STAY[s] >= UP_STAY_MAX {
+                return up_fail(fighter, s, "llegó y no lo agarró");
+            }
+        }
+        if t >= UP_LEDGE_FRAMES + UP_STAY_MAX {
+            return up_fail(fighter, s, "se acabó el tiempo");
+        }
+    } else if t >= UP_FREE_FRAMES {
+        return up_fail(fighter, s, "no había borde");
+    }
+    0.into()
 }
 
 // ---------------------------------------------------------------------------
 // Especial lateral: Tom Nook se lanza sobre el rival.
+//
+// El frente: al entrar al especial se le devuelve a Tom Nook el frente que tenía antes (el juego lo
+// puede dar vuelta según la palanca) y se mantiene todo el movimiento, así que el ataque siempre va
+// recto hacia adelante.
 //
 // En el piso: el estado del especial pasa de inmediato al agarre de carrera del juego, con sus
 // cajas de agarre (`acmd/grabs.rs`). Mientras corre la animación del agarre, `lunge_frame` lo
@@ -498,9 +798,10 @@ unsafe fn rod_frame(fighter: &mut L2CFighterCommon, status: i32) {
 //
 // En el aire (una vez por tiempo en el aire) el estado corre solo, con la animación del dash attack
 // de Canela (se tira de panza) y contadores propios:
-//   0. Lanzamiento: avanza `SIDE_LUNGE_SPEED` por frame (frenando hasta cero en `SIDE_LUNGE_FRAMES`
-//      frames) y entre los frames `SIDE_HIT_FROM` y `SIDE_HIT_TO` tiene el golpe de agarre. Si no
-//      conecta (falla o pega en un escudo), pasa a caída normal en ese mismo momento.
+//   0. Lanzamiento: avanza `SIDE_LUNGE_SPEED` por frame, en línea recta horizontal (frenando hasta
+//      cero en `SIDE_LUNGE_FRAMES` frames) y entre los frames `SIDE_HIT_FROM` y `SIDE_HIT_TO` tiene el
+//      golpe de agarre. Si no conecta (falla o pega en un escudo), pasa a caída normal en ese mismo
+//      momento.
 //   1. Agarró: se queda quieto `SIDE_HOLD_FRAMES` frames (el golpe de agarre deja al rival pegado).
 //   2. Caída: durante `SIDE_SLAM_FRAMES` frames cae a `SIDE_SLAM_SPEED_Y` por frame y el golpe de
 //      meteoro está activo `SIDE_SLAM_HIT_FRAMES` frames, así que bajan los dos. Si toca el piso
@@ -514,7 +815,8 @@ const LUNGE_SPEED: f32 = 2.6;
 const DASH_MOTION: &str = "attack_dash";
 const SIDE_LUNGE_FRAMES: i32 = 16;
 const SIDE_LUNGE_SPEED: f32 = 3.4;
-const SIDE_LUNGE_DROP: f32 = -0.25;
+/// Caída por frame durante el lanzamiento en el aire: 0 para que vaya perfectamente recto.
+const SIDE_LUNGE_DROP: f32 = 0.0;
 const SIDE_HIT_FROM: i32 = 3;
 const SIDE_HIT_TO: i32 = 15;
 const SIDE_HOLD_FRAMES: i32 = 2;
@@ -524,53 +826,67 @@ const SIDE_SLAM_SPEED_X: f32 = 0.6;
 const SIDE_SLAM_SPEED_Y: f32 = 2.6;
 /// Vigilante: veces que puede correr el estado aéreo antes de cortarlo.
 const SIDE_MAX_RAW: i32 = 200;
+/// Vigilante del piso: frames que puede quedarse en el estado del especial esperando pasar al agarre.
+const SIDE_GRAB_TRIES: i32 = 4;
 
 unsafe extern "C" fn special_s_main(fighter: &mut L2CFighterCommon) -> L2CValue {
     let boma = fighter.module_accessor;
     let s = slot(boma);
+    let grounded = is_grounded(boma);
 
-    // Viene del especial arriba: es la caña de Canela, tal cual.
-    if ROD_REQUEST[s] {
-        ROD_REQUEST[s] = false;
-        rod_begin(s);
-        log(&format!("jugador {}: empieza la caña (en el piso: {})", s, is_grounded(boma)));
-        return smashline::original_status(Main, fighter, *FIGHTER_STATUS_KIND_SPECIAL_S)(fighter);
-    }
-    ROD_ACTIVE[s] = false;
+    // Recto: hacia donde miraba antes del especial, sin importar la palanca.
+    let lr = if LAST_LR[s] != 0.0 { LAST_LR[s] } else { PostureModule::lr(boma) };
+    SIDE_LR[s] = lr;
+    face(boma, lr);
+    SIDE_RAW[s] = 0;
 
     // En el piso: agarre de carrera con empujón.
-    if is_grounded(boma) {
+    if grounded {
+        SIDE_AIR[s] = false;
         SIDE_LUNGE[s] = true;
         LUNGE_LAST_FRAME[s] = 0.0;
         LUNGE_HELD_FRAMES[s] = 0;
         return fighter.sub_shift_status_main(L2CValue::Ptr(to_grab_loop as *const () as _));
     }
+    SIDE_LUNGE[s] = false;
 
     // En el aire: se lanza de panza, una sola vez por tiempo en el aire.
     if SIDE_AIR_USED[s] {
+        SIDE_AIR[s] = false;
+        fizzle_begin(boma, "lateral");
         return fighter.sub_shift_status_main(L2CValue::Ptr(fizzle_loop as *const () as _));
     }
     SIDE_AIR_USED[s] = true;
     SIDE_AIR[s] = true;
     SIDE_PHASE[s] = 0;
     SIDE_T[s] = 0;
-    SIDE_RAW[s] = 0;
     GroundModule::correct(boma, smash::app::GroundCorrectKind(*GROUND_CORRECT_KIND_AIR));
     KineticModule::change_kinetic(boma, *FIGHTER_KINETIC_TYPE_FALL);
     KineticModule::clear_speed_all(boma);
     MotionModule::change_motion(boma, Hash40::new(DASH_MOTION), 0.0, 1.0, false, 0.0, false, false);
-    log(&format!("jugador {}: empieza el especial lateral aéreo", s));
+    log(&format!("jugador {}: empieza el especial lateral aéreo (mira {})", s, lr));
 
     fighter.sub_shift_status_main(L2CValue::Ptr(side_air_loop as *const () as _))
 }
 
-/// Pasa al agarre de carrera del juego.
+/// Pasa al agarre de carrera del juego. Si el juego no acepta el cambio en unos frames, corta aquí.
 unsafe extern "C" fn to_grab_loop(fighter: &mut L2CFighterCommon) -> L2CValue {
+    let boma = fighter.module_accessor;
+    let s = slot(boma);
+    SIDE_RAW[s] += 1;
+    face(boma, SIDE_LR[s]);
+    if SIDE_RAW[s] > SIDE_GRAB_TRIES {
+        log(&format!("jugador {}: el agarre de carrera no empezó, se corta el especial lateral", s));
+        SIDE_LUNGE[s] = false;
+        let next = if is_grounded(boma) { *FIGHTER_STATUS_KIND_WAIT } else { *FIGHTER_STATUS_KIND_FALL };
+        fighter.change_status(next.into(), false.into());
+        return 1.into();
+    }
     fighter.change_status((*FIGHTER_STATUS_KIND_CATCH_DASH).into(), false.into());
     1.into()
 }
 
-/// Termina el especial lateral aéreo: cayendo normal (sin helpless) o de pie si está en el piso.
+/// Termina el especial lateral en el aire: cayendo normal (sin helpless) o de pie si está en el piso.
 unsafe fn side_air_end(fighter: &mut L2CFighterCommon, s: usize, why: &str) {
     let boma = fighter.module_accessor;
     AttackModule::clear_all(boma);
@@ -586,6 +902,7 @@ unsafe fn side_air_end(fighter: &mut L2CFighterCommon, s: usize, why: &str) {
 unsafe extern "C" fn side_air_loop(fighter: &mut L2CFighterCommon) -> L2CValue {
     let boma = fighter.module_accessor;
     let s = slot(boma);
+    let lr = SIDE_LR[s];
 
     // Vigilante: pase lo que pase, este estado no dura más que esto.
     SIDE_RAW[s] += 1;
@@ -593,13 +910,14 @@ unsafe extern "C" fn side_air_loop(fighter: &mut L2CFighterCommon) -> L2CValue {
         side_air_end(fighter, s, "vigilante");
         return 1.into();
     }
+    // Siempre mira hacia donde empezó.
+    face(boma, lr);
     // El hitlag no cuenta.
     if frozen(boma) {
         return 0.into();
     }
     SIDE_T[s] += 1;
     let t = SIDE_T[s];
-    let lr = PostureModule::lr(boma);
 
     // Tocó el piso: de pie, o aterrizando si venía cayendo con el rival.
     if t > 2 && is_grounded(boma) {
@@ -613,7 +931,7 @@ unsafe extern "C" fn side_air_loop(fighter: &mut L2CFighterCommon) -> L2CValue {
     let agent = &mut fighter.fighter_base.agent_base;
     match SIDE_PHASE[s] {
         0 => {
-            // Lanzamiento: avanza rápido y va frenando.
+            // Lanzamiento: avanza rápido y recto, y va frenando.
             let k = (1.0 - ((t - 1) as f32) / (SIDE_LUNGE_FRAMES as f32)).max(0.0);
             set_speed(boma, lr * SIDE_LUNGE_SPEED * k, SIDE_LUNGE_DROP);
             if t == SIDE_HIT_FROM {
@@ -668,6 +986,11 @@ unsafe fn lunge_frame(fighter: &mut L2CFighterCommon) {
     }
     let status = StatusModule::status_kind(boma);
 
+    if status == *FIGHTER_STATUS_KIND_SPECIAL_S || status == *FIGHTER_STATUS_KIND_CATCH_DASH {
+        // Siempre recto: si el juego lo dio vuelta, se le devuelve el frente.
+        face(boma, SIDE_LR[s]);
+    }
+
     if status == *FIGHTER_STATUS_KIND_CATCH_DASH {
         // El avance se reparte por frames de animación.
         let f = MotionModule::frame(boma);
@@ -676,8 +999,7 @@ unsafe fn lunge_frame(fighter: &mut L2CFighterCommon) {
         if advance > 0.0 && advance < 3.0 && f >= LUNGE_FROM && f < LUNGE_TO {
             let t = (f - LUNGE_FROM) / (LUNGE_TO - LUNGE_FROM);
             let speed = LUNGE_SPEED * (1.0 - t);
-            let lr = PostureModule::lr(boma);
-            PostureModule::add_pos(boma, &Vector3f { x: speed * lr * advance, y: 0.0, z: 0.0 });
+            PostureModule::add_pos(boma, &Vector3f { x: speed * SIDE_LR[s] * advance, y: 0.0, z: 0.0 });
         }
         return;
     }
@@ -751,8 +1073,11 @@ unsafe fn is_traced_status(status: i32) -> bool {
         || status == *FIGHTER_STATUS_KIND_SPECIAL_HI
         || status == *FIGHTER_STATUS_KIND_SPECIAL_LW
         || status == *FIGHTER_STATUS_KIND_FALL_SPECIAL
+        || status == *FIGHTER_STATUS_KIND_LANDING_FALL_SPECIAL
+        || status == *FIGHTER_STATUS_KIND_CLIFF_CATCH
+        || status == *FIGHTER_STATUS_KIND_CLIFF_CATCH_MOVE
+        || status == *FIGHTER_STATUS_KIND_CLIFF_WAIT
         || (status >= *FIGHTER_SHIZUE_STATUS_KIND_SPECIAL_S_START && status <= *FIGHTER_SHIZUE_STATUS_KIND_SPECIAL_LW_FIRE)
-        || (status >= *FIGHTER_STATUS_KIND_AIR_LASSO && status <= *FIGHTER_STATUS_KIND_AIR_LASSO_LANDING)
 }
 
 unsafe extern "C" fn tomnook_frame(fighter: &mut L2CFighterCommon) {
@@ -772,10 +1097,13 @@ unsafe extern "C" fn tomnook_frame(fighter: &mut L2CFighterCommon) {
         }
     }
 
-    // Marcas que se quedaron de un especial que ya terminó (o que lo cortó un golpe).
-    if ROD_REQUEST[s] && status != *FIGHTER_STATUS_KIND_SPECIAL_HI && status != *FIGHTER_STATUS_KIND_SPECIAL_S {
-        ROD_REQUEST[s] = false;
+    // El frente de antes de entrar a un especial lateral o de arriba (el juego puede darlo vuelta
+    // al entrar, según la palanca).
+    if status != *FIGHTER_STATUS_KIND_SPECIAL_S && status != *FIGHTER_STATUS_KIND_SPECIAL_HI {
+        LAST_LR[s] = PostureModule::lr(boma);
     }
+
+    // Marcas que se quedaron de un especial que ya terminó (o que lo cortó un golpe).
     if SIDE_AIR[s] && status != *FIGHTER_STATUS_KIND_SPECIAL_S {
         SIDE_AIR[s] = false;
     }
@@ -784,13 +1112,14 @@ unsafe extern "C" fn tomnook_frame(fighter: &mut L2CFighterCommon) {
     }
 
     // Se recuperan al tocar el piso, agarrar un borde o recibir un golpe.
-    if is_grounded(boma) || is_recovery_status(status) {
-        ROD_AIR_USED[s] = false;
+    if (is_grounded(boma) && status != *FIGHTER_STATUS_KIND_SPECIAL_HI) || is_recovery_status(status) {
+        UP_USED[s] = false;
         SIDE_AIR_USED[s] = false;
     }
 
+    block_used_specials(boma, status);
+    up_janitor(boma, status);
     trap_guard(fighter, status);
-    rod_frame(fighter, status);
     lunge_frame(fighter);
 }
 

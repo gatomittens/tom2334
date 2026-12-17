@@ -162,11 +162,11 @@ pub unsafe fn air_slam_hits(a: &mut L2CAgentBase) {
 }
 
 // ---------------------------------------------------------------------------
-// Especial arriba: la caña de Canela como recuperación (el estado está en `status.rs`).
+// Especial arriba: la recuperación automática con la caña (el estado está en `status.rs`).
 //
-// Los scripts de la animación son los de Canela (la caña, el anzuelo y la ventana del lazo al
-// borde); aquí solo está el golpe del cuerpo, que el estado crea mientras Tom Nook sube en el aire
-// y que manda hacia arriba al que se cruce con él.
+// Los scripts de la animación son los de Canela (hacen aparecer la caña en la mano); el estado no
+// lanza el anzuelo ni pasa por los estados de la caña. Aquí solo está el golpe del cuerpo, que el
+// estado crea mientras Tom Nook vuela hacia el borde y que manda hacia arriba al que se cruce con él.
 // ---------------------------------------------------------------------------
 
 /// Lo que recibe el rival: daño, ángulo (90 = recto hacia arriba), KBG y BKB.
