@@ -122,6 +122,22 @@ pub unsafe fn pulse(a: &mut L2CAgentBase, n: u32, gap: f32, hits: &[Hit]) {
     }
 }
 
+/// Multihit con el hitbox encendido `on` frames seguidos y `gap` frames apagado, `n` veces (útil cuando el golpe va girando).
+pub unsafe fn pulse_on(a: &mut L2CAgentBase, n: u32, on: f32, gap: f32, hits: &[Hit]) {
+    for _ in 0..n {
+        if macros::is_excute(a) {
+            for h in hits {
+                (*h).go(a);
+            }
+        }
+        wait(a.lua_state_agent, on);
+        if macros::is_excute(a) {
+            AttackModule::clear_all(a.module_accessor);
+        }
+        wait(a.lua_state_agent, gap);
+    }
+}
+
 /// Borra todos los hitboxes de Tom Nook.
 pub unsafe fn clear(a: &mut L2CAgentBase) {
     if macros::is_excute(a) {

@@ -45,21 +45,23 @@ unsafe extern "C" fn tomnook_attackhi4(a: &mut L2CAgentBase) {
     clear(a);
 }
 
-// Smash inferior: da una vuelta con dos bolsas de bayas, multihit por los dos lados.
-// Animación de Canela: 60 f; la carga empieza en el frame 3 y la vuelta va del 7 al 21.
+// Smash inferior: da dos vueltas con una bolsa de bayas en cada mano, multihit por los dos lados.
+// Animación propia (60 f): se agacha con los brazos abiertos (la carga empieza en el frame 3) y gira del frame 7 al 24.
+// Las bolsas son piezas del modelo (HaveL y HaveR) y los golpes son cápsulas que las siguen (el cuerpo de la bolsa va a lo
+// largo del antebrazo, eje Z del hueso Have).
 unsafe extern "C" fn tomnook_attacklw4(a: &mut L2CAgentBase) {
     frame(a.lua_state_agent, 3.0);
     start_smash_hold(a);
     frame(a.lua_state_agent, 7.0);
-    // cuatro pasadas de 1.8 %, una bolsa por delante y otra por detrás
-    pulse(a, 4, 2.0, &[
-        Hit::new(0, "handl", 1.8, 361, 10, 12, 4.4, 0.0, 0.0, 0.0).bag().lr_pos().no_clang().hitlag(0.7),
-        Hit::new(1, "handr", 1.8, 361, 10, 12, 4.4, 0.0, 0.0, 0.0).bag().lr_pos().no_clang().hitlag(0.7),
+    // cuatro pasadas de 1.8 %, una bolsa por cada lado; el golpe dura 2 frames porque la bolsa va girando
+    pulse_on(a, 4, 2.0, 1.0, &[
+        Hit::new(0, "havel", 1.8, 361, 10, 12, 2.5, 0.0, 0.0, 0.3).capsule(0.0, 0.0, 4.2).bag().lr_pos().no_clang().hitlag(0.7),
+        Hit::new(1, "haver", 1.8, 361, 10, 12, 2.5, 0.0, 0.0, 0.3).capsule(0.0, 0.0, 4.2).bag().lr_pos().no_clang().hitlag(0.7),
     ]);
     // remate: 6 % por cada lado, con mucho empuje (mata con porcentajes altos)
     if macros::is_excute(a) {
-        Hit::new(0, "handl", 6.0, 361, 115, 50, 4.8, 0.0, 0.0, 0.0).bag().lr_pos().level(*ATTACK_SOUND_LEVEL_L).go(a);
-        Hit::new(1, "handr", 6.0, 361, 115, 50, 4.8, 0.0, 0.0, 0.0).bag().lr_pos().level(*ATTACK_SOUND_LEVEL_L).go(a);
+        Hit::new(0, "havel", 6.0, 361, 115, 50, 2.8, 0.0, 0.0, 0.3).capsule(0.0, 0.0, 4.2).bag().lr_pos().level(*ATTACK_SOUND_LEVEL_L).go(a);
+        Hit::new(1, "haver", 6.0, 361, 115, 50, 2.8, 0.0, 0.0, 0.3).capsule(0.0, 0.0, 4.2).bag().lr_pos().level(*ATTACK_SOUND_LEVEL_L).go(a);
     }
     wait(a.lua_state_agent, 3.0);
     clear(a);

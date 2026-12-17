@@ -1,28 +1,21 @@
 use super::*;
 
 // Jab: golpea con la bolsa de bayas. 1 % si conecta una vez, hasta 6 % si conectan todos.
-// Animación de Canela: 40 f; el brazo sale en los frames 1 a 4.
-// La bolsa en la mano es el objeto que en Canela es el martillo: aparece al empezar y se va en el
-// frame 30, como en el original.
+// Animación propia (40 f): cuatro bolsazos rápidos con el brazo derecho (extendido en los frames 3, 5, 7 y 9) y un remate que
+// barre hacia la izquierda (frames 11 y 12). La bolsa es una pieza del modelo que sale de la mano derecha (HaveR) y se ve
+// del frame 0 al 26; los golpes son una cápsula que sigue a la bolsa (el cuerpo de la bolsa va a lo largo del antebrazo, eje Z del hueso).
 unsafe extern "C" fn tomnook_attack11(a: &mut L2CAgentBase) {
-    if macros::is_excute(a) {
-        ArticleModule::generate_article(a.module_accessor, *FIGHTER_SHIZUE_GENERATE_ARTICLE_PICOPICOHAMMER, false, -1);
-    }
     frame(a.lua_state_agent, 3.0);
     // cuatro golpes de 1 %, con poco empuje para que el rival siga al alcance
     pulse(a, 4, 1.0, &[
-        Hit::new(0, "top", 1.0, 361, 10, 10, 4.6, 0.0, 5.0, 6.0).bag().no_clang().hitlag(0.7).level(*ATTACK_SOUND_LEVEL_S),
+        Hit::new(0, "haver", 1.0, 361, 10, 10, 2.5, 0.0, 0.0, 0.3).capsule(0.0, 0.0, 4.2).bag().no_clang().hitlag(0.7).level(*ATTACK_SOUND_LEVEL_S),
     ]);
     // remate de 2 %, el que sí empuja
     if macros::is_excute(a) {
-        Hit::new(0, "top", 2.0, 361, 70, 30, 4.8, 0.0, 5.0, 6.2).bag().go(a);
+        Hit::new(0, "haver", 2.0, 361, 70, 30, 2.7, 0.0, 0.0, 0.3).capsule(0.0, 0.0, 4.2).bag().go(a);
     }
     wait(a.lua_state_agent, 2.0);
     clear(a);
-    frame(a.lua_state_agent, 30.0);
-    if macros::is_excute(a) {
-        ArticleModule::remove_exist(a.module_accessor, *FIGHTER_SHIZUE_GENERATE_ARTICLE_PICOPICOHAMMER, smash::app::ArticleOperationTarget(*ARTICLE_OPE_TARGET_ALL));
-    }
 }
 
 // Tilt lateral: empuja al rival con las dos manos. 3 %.
