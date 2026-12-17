@@ -380,6 +380,12 @@ const SCAN_X: f32 = 125.0;
 const SCAN_BELOW: f32 = 60.0;
 const SCAN_ABOVE: f32 = 100.0;
 const SCAN_STEP: f32 = 5.0;
+/// Hacia abajo se mira esta distancia para saber si Tom Nook está sobre el escenario (en ese caso no
+/// busca borde).
+const OVER_STAGE_RAY: f32 = 200.0;
+/// A qué distancia de Tom Nook, hacia un lado, empiezan los rayos que miran hacia él desde afuera del
+/// escenario (tiene que ser más que la mitad del ancho de cualquier escenario).
+const SCAN_FAR: f32 = 230.0;
 
 /// Tira un rayo del escenario desde (`ox`, `oy`) con el vector (`dx`, `dy`). Devuelve dónde pega.
 unsafe fn ray_hit(boma: *mut BattleObjectModuleAccessor, ox: f32, oy: f32, dx: f32, dy: f32) -> Option<(f32, f32)> {
@@ -393,14 +399,14 @@ unsafe fn ray_hit(boma: *mut BattleObjectModuleAccessor, ox: f32, oy: f32, dx: f
     }
 }
 
-/// Dada una tira de rayos horizontales que pegaron hasta la altura `ry` (en `rx`) y dejaron de pegar
-/// en `miss_y`, afina dónde termina la pared y comprueba que encima haya piso (o sea, que es una
-/// esquina de borde). Devuelve la esquina (x, y).
+/// Dada una tira de rayos horizontales (desde `ox` hacia `dir`, largo `len`) que pegaron hasta la
+/// altura `ry` (en `rx`) y dejaron de pegar en `miss_y`, afina dónde termina la pared y comprueba
+/// que encima haya piso (o sea, que es una esquina de borde). Devuelve la esquina (x, y).
 unsafe fn corner_of_run(
     boma: *mut BattleObjectModuleAccessor,
-    px: f32,
-    side: f32,
-    reach: f32,
+    ox: f32,
+    dir: f32,
+    len: f32,
     ry: f32,
     rx: f32,
     miss_y: f32,
@@ -410,16 +416,17 @@ unsafe fn corner_of_run(
     let mut hi = miss_y;
     for _ in 0..4 {
         let mid = (lo + hi) * 0.5;
-        if let Some((hx, _)) = ray_hit(boma, px, mid, reach, 0.0) {
+        if let Some((hx, _)) = ray_hit(boma, ox, mid, dir * len, 0.0) {
             lo = mid;
             lo_x = hx;
         } else {
             hi = mid;
         }
     }
-    // Encima de la pared tiene que haber piso, un poco hacia adentro del escenario.
+    // Encima de la pared tiene que haber piso, un poco hacia adentro del escenario (del lado hacia
+    // donde va el rayo).
     for inward in [2.5_f32, 6.0] {
-        if let Some((_, fy)) = ray_hit(boma, lo_x + side * inward, lo + 6.0, 0.0, -10.0) {
+        if let Some((_, fy)) = ray_hit(boma, lo_x + dir * inward, lo + 6.0, 0.0, -10.0) {
             if (fy - lo).abs() <= 3.0 {
                 return Some((lo_x, fy));
             }
@@ -428,24 +435,33 @@ unsafe fn corner_of_run(
     None
 }
 
-/// Busca hacia el lado `side` (1.0 derecha, -1.0 izquierda) las esquinas de borde: va subiendo con
-/// rayos horizontales y cada vez que una tira de rayos que pegaban deja de pegar, esa altura es el
-/// final de una pared; si encima hay piso, es una esquina. De todas las esquinas devuelve la que
-/// deja el punto de agarre más cerca de Tom Nook.
-unsafe fn scan_side(boma: *mut BattleObjectModuleAccessor, px: f32, py: f32, side: f32) -> Option<(f32, f32)> {
-    let reach = side * SCAN_X;
+/// Tira rayos horizontales desde la columna `ox` hacia `dir` (1.0 derecha, -1.0 izquierda), a
+/// distintas alturas alrededor de `py`, y busca esquinas de borde: cada vez que una tira de rayos
+/// que pegaban deja de pegar, esa altura es el final de una pared y, si encima hay piso, es una
+/// esquina. La pared se ve desde el lado de donde sale el rayo, o sea que el escenario queda del
+/// lado de `dir` y Tom Nook tiene que acercarse desde el lado contrario. De todas las esquinas
+/// devuelve la que deja el punto de agarre más cerca de (`px`, `py`).
+unsafe fn scan_from(
+    boma: *mut BattleObjectModuleAccessor,
+    px: f32,
+    py: f32,
+    ox: f32,
+    dir: f32,
+    len: f32,
+) -> Option<(f32, f32)> {
     let mut best: Option<(f32, f32, f32)> = None; // (distancia al punto de agarre, x, y)
     let mut run: Option<(f32, f32)> = None; // (y, x) del último rayo que pegó en la tira de ahora
 
     let mut y = py - SCAN_BELOW;
     let top = py + SCAN_ABOVE;
     while y <= top {
-        match ray_hit(boma, px, y, reach, 0.0) {
+        match ray_hit(boma, ox, y, dir * len, 0.0) {
             Some((hx, _)) => run = Some((y, hx)),
             None => {
                 if let Some((ry, rx)) = run.take() {
-                    if let Some((cx, cy)) = corner_of_run(boma, px, side, reach, ry, rx, y) {
-                        let tx = cx - side * UP_GRAB_OFF_X;
+                    if let Some((cx, cy)) = corner_of_run(boma, ox, dir, len, ry, rx, y) {
+                        // Se acerca desde el lado contrario a `dir`.
+                        let tx = cx - dir * UP_GRAB_OFF_X;
                         let ty = cy - UP_GRAB_OFF_Y;
                         let d = ((tx - px) * (tx - px) + (ty - py) * (ty - py)).sqrt();
                         let better = match best {
@@ -466,25 +482,34 @@ unsafe fn scan_side(boma: *mut BattleObjectModuleAccessor, px: f32, py: f32, sid
 }
 
 /// Elige el borde más cercano al alcance del vuelo. `prefer` (hacia donde mira Tom Nook) desempata.
-/// Devuelve la esquina (x, y) y el lado en que está el escenario.
+/// Devuelve la esquina (x, y) y el lado en que está el escenario (1.0 derecha, -1.0 izquierda).
+///
+/// Cada lado se mira de dos maneras: desde la posición de Tom Nook hacia ese lado (sirve cuando está
+/// afuera del escenario) y desde lejos, afuera, hacia Tom Nook (sirve también cuando está debajo del
+/// escenario, donde los rayos de la primera manera empezarían adentro de él).
 unsafe fn find_ledge(boma: *mut BattleObjectModuleAccessor, px: f32, py: f32, prefer: f32) -> Option<(f32, f32, f32)> {
     let reach = UP_SPEED * (UP_LEDGE_FRAMES as f32) * 0.95;
     let mut best: Option<(f32, f32, f32, f32)> = None; // (costo, x, y, lado)
     for side in [-1.0_f32, 1.0] {
-        if let Some((lx, ly)) = scan_side(boma, px, py, side) {
-            let tx = lx - side * UP_GRAB_OFF_X;
-            let ty = ly - UP_GRAB_OFF_Y;
-            let dist = ((tx - px) * (tx - px) + (ty - py) * (ty - py)).sqrt();
-            if dist > reach {
-                continue;
-            }
-            let cost = dist - if side == prefer { 8.0 } else { 0.0 };
-            let better = match best {
-                Some((c, _, _, _)) => cost < c,
-                None => true,
-            };
-            if better {
-                best = Some((cost, lx, ly, side));
+        // Desde Tom Nook hacia `side`, y desde lejos del lado `side` hacia Tom Nook (el escenario
+        // queda hacia `-side` en este segundo caso).
+        let modes = [(px, side, SCAN_X), (px + side * SCAN_FAR, -side, SCAN_FAR + SCAN_X)];
+        for (ox, dir, len) in modes {
+            if let Some((lx, ly)) = scan_from(boma, px, py, ox, dir, len) {
+                let tx = lx - dir * UP_GRAB_OFF_X;
+                let ty = ly - UP_GRAB_OFF_Y;
+                let dist = ((tx - px) * (tx - px) + (ty - py) * (ty - py)).sqrt();
+                if dist > reach {
+                    continue;
+                }
+                let cost = dist - if dir == prefer { 8.0 } else { 0.0 };
+                let better = match best {
+                    Some((c, _, _, _)) => cost < c,
+                    None => true,
+                };
+                if better {
+                    best = Some((cost, lx, ly, dir));
+                }
             }
         }
     }
@@ -578,10 +603,12 @@ unsafe extern "C" fn special_hi_main(fighter: &mut L2CFighterCommon) -> L2CValue
         lr = if stick > 0.0 { 1.0 } else { -1.0 };
     }
 
-    // En el aire busca el borde más cercano; en el piso no hace falta recuperarse.
+    // En el aire busca el borde más cercano; en el piso no hace falta recuperarse, y si ya está
+    // sobre el escenario tampoco (no se lanza contra el piso para llegar a un borde).
     let px = PostureModule::pos_x(boma);
     let py = PostureModule::pos_y(boma);
-    if !grounded {
+    let over_stage = !grounded && ray_hit(boma, px, py, 0.0, -OVER_STAGE_RAY).is_some();
+    if !grounded && !over_stage {
         if let Some((lx, ly, side)) = find_ledge(boma, px, py, lr) {
             UP_HAS_LEDGE[s] = true;
             UP_LEDGE_X[s] = lx;
@@ -590,19 +617,20 @@ unsafe extern "C" fn special_hi_main(fighter: &mut L2CFighterCommon) -> L2CValue
             UP_TX[s] = lx - side * UP_GRAB_OFF_X;
             UP_TY[s] = ly - UP_GRAB_OFF_Y;
             lr = side;
-        } else if stick.abs() < 0.5 && px.abs() > UP_CENTER_MIN {
-            // Sin borde a la vista y sin palanca: hacia el centro del escenario, que es de donde
-            // hay que volver.
-            lr = if px > 0.0 { -1.0 } else { 1.0 };
         }
+    }
+    // Sin borde a la vista y sin palanca: hacia el centro del escenario, que es de donde hay que volver.
+    if !grounded && !UP_HAS_LEDGE[s] && stick.abs() < 0.5 && px.abs() > UP_CENTER_MIN {
+        lr = if px > 0.0 { -1.0 } else { 1.0 };
     }
     UP_LR[s] = lr;
     face(boma, lr);
 
     log(&format!(
-        "jugador {}: empieza el especial arriba (en el piso: {}, posición ({:.1}, {:.1}), mira {}, borde: {})",
+        "jugador {}: empieza el especial arriba (en el piso: {}, sobre el escenario: {}, posición ({:.1}, {:.1}), mira {}, borde: {})",
         s,
         grounded,
+        over_stage,
         px,
         py,
         lr,
