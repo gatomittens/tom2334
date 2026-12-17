@@ -17,9 +17,10 @@ use super::*;
 //    esperando. El ataque siempre va recto: hacia donde miraba Tom Nook antes de empezar (la
 //    palanca no lo da vuelta).
 //  * Especial arriba: el globo de Canela (Balloon Trip) con los estados del propio juego. Aquí solo se
-//    le cambia que tenga un solo globo, que no suba (flota a la altura donde empezó y la palanca lo
-//    mueve de lado), que agarre el borde con una caja grande y que flote 3 segundos más (esto último
-//    está en `params.rs`). Ver `balloon_frame`.
+//    le cambia que tenga un solo globo, que no suba solo (flota a la altura donde empezó, cada B lo
+//    sube un poco y la palanca lo mueve de lado), que lleve su propio combustible (el tanque se llena
+//    al tocar el piso), que agarre el borde con una caja grande y que flote 3 segundos más (esto
+//    último está en `params.rs`). Ver `balloon_frame`.
 //  * Especial abajo: la trampa. El estado es el de Canela; aquí solo se evita que se active a
 //    distancia (`trap_guard`). El resto está en `lloid.rs`.
 //  * El especial lateral que ya se usó en el aire no se puede volver a usar hasta tocar el piso,
@@ -149,6 +150,13 @@ static mut BALLOON_T: [i32; 8] = [0; 8];
 static mut BALLOON_BOX: [bool; 8] = [false; 8];
 /// Ya se anotó en el registro lo que el juego usa para flotar (duración, cantidad de globos).
 static mut BALLOON_LOGGED: [bool; 8] = [false; 8];
+/// Valor que tenía el contador de aleteo del juego en el frame anterior. Cada aleteo lo sube de golpe
+/// (a `flap_interval`) y después baja de a uno por frame, así que cuando sube es que hubo un aleteo.
+static mut BALLOON_LAST_INTERVAL: [i32; 8] = [0; 8];
+/// Cuántos aleteos lleva en este vuelo.
+static mut BALLOON_FLAPS: [i32; 8] = [0; 8];
+/// Combustible del globo según la cuenta propia (baja 1 por frame y `BALLOON_FLAP_COST` por aleteo).
+static mut BALLOON_FUEL: [f32; 8] = [0.0; 8];
 
 /// Especial lateral en el piso: el agarre de carrera y el empujón siguen en marcha.
 static mut SIDE_LUNGE: [bool; 8] = [false; 8];
@@ -305,21 +313,48 @@ unsafe fn block_used_specials(boma: *mut BattleObjectModuleAccessor, status: i32
 // estado está Tom Nook y, mientras dura el especial, le cambia lo siguiente:
 //
 //   * Un solo globo. El juego saca varios: se quitan los que sobran (`balloon_trim`).
-//   * Totalmente horizontal. El globo no sube más allá de la altura donde empezó el especial (si
-//     empieza parado en el piso, `BALLOON_LIFT` unidades más arriba para poder despegar). Si el juego
-//     lo sube más, se lo devuelve a esa altura; la palanca solo lo mueve de lado.
+//   * No sube solo. El globo tiene una altura máxima: la de donde empezó el especial (si empieza
+//     parado en el piso, `BALLOON_LIFT` unidades más arriba para poder despegar). Si el juego lo sube
+//     más, se lo devuelve a esa altura; la palanca solo lo mueve de lado.
+//   * Cada B sube un poco. Los aleteos son los del juego (la animación, el sonido y lo que gastan);
+//     cada uno sube la altura máxima `BALLOON_FLAP_RISE` unidades y el globo sube hasta ahí.
 //   * Flota 3 segundos más que el de Canela: `params.rs` le suma frames a la duración que lee el
 //     juego (`limit_frame`).
+//   * El combustible lo lleva este archivo (`BALLOON_FUEL`): al empezar a flotar se toma lo que tiene
+//     el tanque, y de ahí baja 1 por frame y `BALLOON_FLAP_COST` por aleteo (se escribe cada frame en
+//     el contador del juego, así que el vuelo dura lo que se espera pase lo que pase). El tanque se
+//     llena al tocar el piso; en el juego original se recarga muy lento, y si se usa el especial
+//     varias veces seguidas el segundo vuelo sale corto y con un solo globo.
 //   * Como no sube, mientras flota agarra el borde con la caja grande del lazo de la caña de Canela
 //     (hasta 60 unidades al frente, de 25 abajo a 55 arriba) y lo busca en todo momento.
-//   * Mientras flota se borra el botón del especial arriba, para que no haga aletear (el aleteo sube
-//     y gasta flotación).
 //
-// Los cambios de estado y cuánto flotó se anotan en `sd:/tomnook_log.txt`.
+// Los cambios de estado, el combustible, los aleteos y cuánto flotó se anotan en
+// `sd:/tomnook_log.txt`.
 // ---------------------------------------------------------------------------
 
 /// Cuánto despega del piso (unidades) si empieza el especial arriba parado en el piso.
 const BALLOON_LIFT: f32 = 10.0;
+
+/// Cuánto sube (unidades) con cada aleteo, o sea, cada vez que se aprieta B flotando. El aleteo
+/// de Canela sube más o menos eso (medido a ojo en un video, entre 8 y 12).
+const BALLOON_FLAP_RISE: f32 = 12.0;
+
+/// Cuántos aleteos por delante de donde está puede llevar la altura máxima. Si no puede subir
+/// (hay un techo encima) los aleteos no se acumulan sin límite: apenas se despeja saltaría de golpe.
+const BALLOON_FLAP_LEAD: f32 = 2.0;
+
+/// Combustible (frames de flotación) que gasta cada aleteo. Es el `flap_cost_frame` de Canela, y
+/// con menos que eso en el tanque el juego no deja aletear.
+const BALLOON_FLAP_COST: f32 = 20.0;
+
+/// Cada cuántos frames flotando se anota el combustible en el registro (un segundo).
+const BALLOON_LOG_EVERY: i32 = 60;
+
+/// Tanque lleno: la duración que lee el juego (`limit_frame`; para Tom Nook lleva los frames de más
+/// de `params.rs`).
+unsafe fn balloon_full(boma: *mut BattleObjectModuleAccessor) -> f32 {
+    WorkModule::get_param_float(boma, hash40("param_special_hi"), hash40("limit_frame"))
+}
 
 /// Estados en los que Tom Nook flota con el globo: la espera, el giro y el aleteo.
 unsafe fn is_balloon_float(status: i32) -> bool {
@@ -364,19 +399,35 @@ unsafe fn balloon_end(boma: *mut BattleObjectModuleAccessor, s: usize, status: i
         GroundModule::select_cliff_hangdata(boma, *FIGHTER_CLIFF_HANG_DATA_DEFAULT as u32);
     }
     log(&format!(
-        "jugador {}: terminó el globo (estado ahora {:#x}, flotó {} frames)",
-        s, status, BALLOON_T[s]
+        "jugador {}: terminó el globo (estado ahora {:#x}, flotó {} frames, {} aleteos, combustible que queda {:.0})",
+        s,
+        status,
+        BALLOON_T[s],
+        BALLOON_FLAPS[s],
+        WorkModule::get_float(boma, *FIGHTER_MURABITO_INSTANCE_WORK_ID_FLOAT_SPECIAL_HI_FRAME)
     ));
 }
 
-/// Cada frame, para el especial arriba: un solo globo, sin subir y con la caja grande de borde.
+/// Cada frame, para el especial arriba: un solo globo, que no sube solo (solo con los aleteos), con
+/// el combustible propio y con la caja grande de borde.
 unsafe fn balloon_frame(fighter: &mut L2CFighterCommon, status: i32) {
     let boma = fighter.module_accessor;
     let s = slot(boma);
+    let fuel_id = *FIGHTER_MURABITO_INSTANCE_WORK_ID_FLOAT_SPECIAL_HI_FRAME;
+    let interval_id = *FIGHTER_MURABITO_STATUS_SPECIAL_HI_COMMON_INT_FLAP_INTERVAL;
 
     if !is_balloon_status(status) {
         if BALLOON_ON[s] {
             balloon_end(boma, s, status);
+        }
+        // Al tocar el piso se llena el tanque.
+        if is_grounded(boma) {
+            let full = balloon_full(boma);
+            let now = WorkModule::get_float(boma, fuel_id);
+            if now < full - 0.01 {
+                WorkModule::set_float(boma, full, fuel_id);
+                log(&format!("jugador {}: tanque del globo lleno ({:.0} -> {:.0})", s, now, full));
+            }
         }
         return;
     }
@@ -388,21 +439,25 @@ unsafe fn balloon_frame(fighter: &mut L2CFighterCommon, status: i32) {
         BALLOON_ON[s] = true;
         BALLOON_T[s] = 0;
         BALLOON_LOGGED[s] = false;
+        BALLOON_FLAPS[s] = 0;
+        BALLOON_FUEL[s] = WorkModule::get_float(boma, fuel_id);
+        BALLOON_LAST_INTERVAL[s] = WorkModule::get_int(boma, interval_id);
         BALLOON_MAX_Y[s] = if grounded { py + BALLOON_LIFT } else { py };
         log(&format!(
-            "jugador {}: empieza el globo (en el piso: {}, posición ({:.1}, {:.1}), altura máxima {:.1})",
+            "jugador {}: empieza el globo (en el piso: {}, posición ({:.1}, {:.1}), altura máxima {:.1}, tanque {:.0})",
             s,
             grounded,
             PostureModule::pos_x(boma),
             py,
-            BALLOON_MAX_Y[s]
+            BALLOON_MAX_Y[s],
+            WorkModule::get_float(boma, fuel_id)
         ));
     }
 
     // Un solo globo.
     balloon_trim(boma, s);
 
-    // Totalmente horizontal: no sube más de donde empezó.
+    // No sube solo: no pasa de la altura máxima.
     if PostureModule::pos_y(boma) > BALLOON_MAX_Y[s] {
         PostureModule::set_pos(
             boma,
@@ -411,20 +466,26 @@ unsafe fn balloon_frame(fighter: &mut L2CFighterCommon, status: i32) {
     }
 
     if !is_balloon_float(status) {
+        // Mientras saca el globo se sigue el tanque y el contador de aleteo (el juego puede sumarle
+        // combustible al sacar un solo globo): así el primer frame flotando no pierde un aleteo ni
+        // cuenta dos veces lo que cuesta.
+        BALLOON_FUEL[s] = WorkModule::get_float(boma, fuel_id);
+        BALLOON_LAST_INTERVAL[s] = WorkModule::get_int(boma, interval_id);
         return;
     }
 
-    // Flotando. Una sola vez, se anota lo que el juego va a usar: cuánto dura y cuántos globos hay.
+    // Flotando. Una sola vez, se anota lo que el juego va a usar.
     if !BALLOON_LOGGED[s] {
         BALLOON_LOGGED[s] = true;
         let article = *FIGHTER_SHIZUE_GENERATE_ARTICLE_BALLOON;
         log(&format!(
-            "jugador {}: flota (duración que lee el juego {:.0} frames, contador {:.1}, globos {}, segundo globo: {})",
+            "jugador {}: flota (tanque lleno {:.0}, combustible {:.1}, globos {}, segundo globo: {}, contador de aleteo {})",
             s,
-            WorkModule::get_param_float(boma, hash40("param_special_hi"), hash40("limit_frame")),
-            WorkModule::get_float(boma, *FIGHTER_MURABITO_INSTANCE_WORK_ID_FLOAT_SPECIAL_HI_FRAME),
+            balloon_full(boma),
+            BALLOON_FUEL[s],
             ArticleModule::get_active_num(boma, article),
-            !ArticleModule::get_article_from_no(boma, article, 1).is_null()
+            !ArticleModule::get_article_from_no(boma, article, 1).is_null(),
+            BALLOON_LAST_INTERVAL[s]
         ));
     }
     if frozen(boma) {
@@ -432,8 +493,37 @@ unsafe fn balloon_frame(fighter: &mut L2CFighterCommon, status: i32) {
     }
     BALLOON_T[s] += 1;
 
-    // El botón del especial arriba no hace aletear.
-    ControlModule::clear_command_one(boma, *FIGHTER_PAD_COMMAND_CATEGORY1, *FIGHTER_PAD_CMD_CAT1_SPECIAL_HI);
+    // Cada B sube un poco. El aleteo es el del juego (si el combustible le alcanza, el juego deja
+    // aletear y sube de golpe el contador de aleteo); aquí se sube la altura máxima y se anota lo
+    // que cuesta.
+    let interval = WorkModule::get_int(boma, interval_id);
+    if interval > BALLOON_LAST_INTERVAL[s] {
+        BALLOON_FLAPS[s] += 1;
+        let py = PostureModule::pos_y(boma);
+        BALLOON_MAX_Y[s] = (BALLOON_MAX_Y[s] + BALLOON_FLAP_RISE).min(py + BALLOON_FLAP_RISE * BALLOON_FLAP_LEAD);
+        BALLOON_FUEL[s] -= BALLOON_FLAP_COST;
+        log(&format!(
+            "jugador {}: aleteo {} (T={}, altura {:.1}, altura máxima {:.1}, combustible {:.0})",
+            s, BALLOON_FLAPS[s], BALLOON_T[s], py, BALLOON_MAX_Y[s], BALLOON_FUEL[s]
+        ));
+    }
+    BALLOON_LAST_INTERVAL[s] = interval;
+
+    // El combustible baja 1 por frame. Se escribe cada frame en el contador del juego: así el vuelo
+    // dura lo que se espera (y el juego lo termina cuando llega a cero, como siempre).
+    BALLOON_FUEL[s] = (BALLOON_FUEL[s] - 1.0).max(0.0);
+    WorkModule::set_float(boma, BALLOON_FUEL[s], fuel_id);
+    if BALLOON_T[s] % BALLOON_LOG_EVERY == 0 {
+        log(&format!(
+            "jugador {}: flotando T={} (combustible {:.0}, altura {:.1}, altura máxima {:.1}, aleteos {})",
+            s,
+            BALLOON_T[s],
+            BALLOON_FUEL[s],
+            PostureModule::pos_y(boma),
+            BALLOON_MAX_Y[s],
+            BALLOON_FLAPS[s]
+        ));
+    }
 
     // El borde se busca siempre y con la caja grande (el globo no sube para llegar a él).
     GroundModule::set_cliff_check(boma, smash::app::GroundCliffCheckKind(*GROUND_CLIFF_CHECK_KIND_ALWAYS_BOTH_SIDES));
