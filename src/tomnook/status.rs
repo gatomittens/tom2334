@@ -19,8 +19,8 @@ use super::*;
 //  * Especial arriba: el globo de Canela (Balloon Trip) con los estados del propio juego. Aquí solo se
 //    le cambia que tenga un solo globo, que no suba solo (flota a la altura donde empezó, cada B lo
 //    sube un poco y la palanca lo mueve de lado), que lleve su propio combustible (el tanque se llena
-//    al tocar el piso), que agarre el borde con una caja grande y que flote 3 segundos más (esto
-//    último está en `params.rs`). Ver `balloon_frame`.
+//    al tocar el piso) y que flote 3 segundos más (esto último está en `params.rs`). El borde no se
+//    toca: lo agarra como el globo de Canela. Ver `balloon_frame`.
 //  * Especial abajo: la trampa. El estado es el de Canela; aquí solo se evita que se active a
 //    distancia (`trap_guard`). El resto está en `lloid.rs`.
 //  * El especial lateral que ya se usó en el aire no se puede volver a usar hasta tocar el piso,
@@ -146,8 +146,6 @@ static mut BALLOON_ON: [bool; 8] = [false; 8];
 static mut BALLOON_MAX_Y: [f32; 8] = [0.0; 8];
 /// Frames que lleva flotando, sin contar el hitlag (para el registro de diagnóstico).
 static mut BALLOON_T: [i32; 8] = [0; 8];
-/// Está puesta la caja grande de agarre del borde (hay que volver a la de siempre al terminar).
-static mut BALLOON_BOX: [bool; 8] = [false; 8];
 /// Ya se anotó en el registro lo que el juego usa para flotar (duración, cantidad de globos).
 static mut BALLOON_LOGGED: [bool; 8] = [false; 8];
 /// Valor que tenía el contador de aleteo del juego en el frame anterior. Cada aleteo lo sube de golpe
@@ -325,8 +323,9 @@ unsafe fn block_used_specials(boma: *mut BattleObjectModuleAccessor, status: i32
 //     el contador del juego, así que el vuelo dura lo que se espera pase lo que pase). El tanque se
 //     llena al tocar el piso; en el juego original se recarga muy lento, y si se usa el especial
 //     varias veces seguidas el segundo vuelo sale corto y con un solo globo.
-//   * Como no sube, mientras flota agarra el borde con la caja grande del lazo de la caña de Canela
-//     (hasta 60 unidades al frente, de 25 abajo a 55 arriba) y lo busca en todo momento.
+//   * El borde no se toca. Los estados del globo del juego ya lo buscan en todo momento
+//     (`ALWAYS_BOTH_SIDES`) con la caja de agarre de siempre, así que se agarra como con el globo de
+//     Canela: hay que llegar a él aleteando.
 //
 // Los cambios de estado, el combustible, los aleteos y cuánto flotó se anotan en
 // `sd:/tomnook_log.txt`.
@@ -391,16 +390,16 @@ unsafe fn balloon_trim(boma: *mut BattleObjectModuleAccessor, s: usize) {
     }
 }
 
-/// El especial arriba terminó (por cualquier motivo): se vuelve a la caja de agarre de siempre.
+/// El especial arriba terminó (por cualquier motivo): se anota cómo, para el registro.
 unsafe fn balloon_end(boma: *mut BattleObjectModuleAccessor, s: usize, status: i32) {
     BALLOON_ON[s] = false;
-    if BALLOON_BOX[s] {
-        BALLOON_BOX[s] = false;
-        GroundModule::select_cliff_hangdata(boma, *FIGHTER_CLIFF_HANG_DATA_DEFAULT as u32);
-    }
+    let ledge = status == *FIGHTER_STATUS_KIND_CLIFF_CATCH
+        || status == *FIGHTER_STATUS_KIND_CLIFF_CATCH_MOVE
+        || status == *FIGHTER_STATUS_KIND_CLIFF_WAIT;
     log(&format!(
-        "jugador {}: terminó el globo (estado ahora {:#x}, flotó {} frames, {} aleteos, combustible que queda {:.0})",
+        "jugador {}: terminó el globo{} (estado ahora {:#x}, flotó {} frames, {} aleteos, combustible que queda {:.0})",
         s,
+        if ledge { " agarrando el borde" } else { "" },
         status,
         BALLOON_T[s],
         BALLOON_FLAPS[s],
@@ -408,8 +407,8 @@ unsafe fn balloon_end(boma: *mut BattleObjectModuleAccessor, s: usize, status: i
     ));
 }
 
-/// Cada frame, para el especial arriba: un solo globo, que no sube solo (solo con los aleteos), con
-/// el combustible propio y con la caja grande de borde.
+/// Cada frame, para el especial arriba: un solo globo, que no sube solo (solo con los aleteos) y con
+/// el combustible propio. El borde lo maneja el juego.
 unsafe fn balloon_frame(fighter: &mut L2CFighterCommon, status: i32) {
     let boma = fighter.module_accessor;
     let s = slot(boma);
@@ -523,25 +522,6 @@ unsafe fn balloon_frame(fighter: &mut L2CFighterCommon, status: i32) {
             BALLOON_MAX_Y[s],
             BALLOON_FLAPS[s]
         ));
-    }
-
-    // El borde se busca siempre y con la caja grande (el globo no sube para llegar a él).
-    GroundModule::set_cliff_check(boma, smash::app::GroundCliffCheckKind(*GROUND_CLIFF_CHECK_KIND_ALWAYS_BOTH_SIDES));
-    GroundModule::select_cliff_hangdata(boma, *FIGHTER_SHIZUE_CLIFF_HANG_DATA_SPECIAL_S as u32);
-    BALLOON_BOX[s] = true;
-
-    // El juego ya pregunta por el borde en estos estados; se pregunta aquí también por si no lo hace.
-    if !is_grounded(boma) {
-        WorkModule::enable_transition_term_group(boma, *FIGHTER_STATUS_TRANSITION_GROUP_CHK_AIR_CLIFF);
-        if fighter.sub_transition_group_check_air_cliff().get_bool() {
-            log(&format!(
-                "jugador {}: agarró el borde flotando (T={}, posición ({:.1}, {:.1}))",
-                s,
-                BALLOON_T[s],
-                PostureModule::pos_x(boma),
-                PostureModule::pos_y(boma)
-            ));
-        }
     }
 }
 
