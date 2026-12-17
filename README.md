@@ -8,13 +8,14 @@ Plugin Skyline con Smashline 2 para el moveset de Tom Nook. Tom Nook son los slo
 - Fase 2 (agarres, golpe de agarre y lanzamientos): probada en Eden, funciona.
 - Fase 3a (especial neutro y especial abajo): hecha, sin probar en el juego.
 - Fase 3b (especial arriba, especial lateral y el objeto del jab): hecha. La trampa quedó bien en las pruebas. El especial arriba y el lateral se rehicieron varias veces a pedido. El globo del especial arriba (un solo globo que no sube solo) funcionó en la prueba; la última versión (cada B lo sube un poco, combustible propio y tanque que se llena al tocar el piso) y el especial lateral siempre recto hacia los dos lados están sin probar en el juego.
+- Balance según la ficha del personaje (zoner lento, ver más abajo): estadísticas nuevas y ajustes chicos de empuje en seis golpes. Hecho, sin probar en el juego.
 
 Hecho:
 
 - Jab, tilt lateral, tilt inferior, dash attack.
 - Smash lateral, superior e inferior (los tres siguen siendo cargables).
 - Aéreo trasero, superior e inferior.
-- Peso 112, velocidad de carrera 1.35 y velocidad aérea 0.90, solo en los slots 8 a 15.
+- Estadísticas de la ficha del personaje (peso 98, correr 1.39, velocidad aérea 0.987, caída 1.6 y caída rápida 2.56), solo en los slots 8 a 15.
 - Agarre parado, corriendo y dándose vuelta, con más alcance que el de Canela.
 - Golpe de agarre con la bolsa de bayas y los cuatro lanzamientos.
 - Especial neutro: lanza una bolsa de bayas con daño al azar.
@@ -36,7 +37,7 @@ Supuestos de la fase 3b (todos son míos; las constantes están arriba de `statu
 
 Supuestos de la fase 3a (tus números no cubrían estos; todos están arriba de `acmd/specials.rs`, `lloid.rs` y `params.rs`):
 
-- Especial neutro: usa la animación de lanzar de Canela (36 f), preparada más lenta (velocidad 0.6) porque Tom Nook es pesado; la mano suelta la bolsa en el frame 6 de la animación. La bolsa no es un proyectil de verdad sino un hitbox que avanza 2 unidades por frame en arco, 24 frames (alcance de unas 54 unidades), y desaparece al pegarle a algo o a un escudo. Por eso no se ve la bolsa volando.
+- Especial neutro: usa la animación de lanzar de Canela (36 f), preparada más lenta (velocidad 0.6) porque Tom Nook tarda en arrancar; la mano suelta la bolsa en el frame 6 de la animación. La bolsa no es un proyectil de verdad sino un hitbox que avanza 2 unidades por frame en arco, 24 frames (alcance de unas 54 unidades), y desaparece al pegarle a algo o a un escudo. Por eso no se ve la bolsa volando.
 - Daño al azar de la bolsa: 45 % de las veces 3 %, 30 % 6 %, 17 % 10 % y 8 % 14 %. Todos con empuje fijo (30, 40, 50 y 60), que no crece con el porcentaje del rival, así que no mata.
 - Especial abajo: usa el Lloid de Canela tal cual (animación de plantar y disparo automático cuando alguien lo pisa), pero el Lloid no se ve (modelo apagado), no se le puede pegar, no despega ni explota (sin efectos ni sonidos de vuelo y de explosión) y no se activa a distancia: mientras haya una trampa puesta se borra el botón del especial abajo y, si el juego igual llegara al estado de disparo, se cancela. El golpe es uno solo: 8 %, solo contra rivales en el piso, que quedan enterrados (el mismo efecto que el cabezazo de Donkey Kong); al pegar, la trampa desaparece. Si la pisa alguien que está en el aire, se gasta sin hacer nada.
 - La trampa dura 304 frames (5.07 s a 60 fps). Se cambia con un hook a `get_param_int`; si en el juego dura unos 10 s como la de Canela, el hook no tomó y hay que revisarlo.
@@ -58,8 +59,42 @@ Supuestos de la fase 1 y cosas por confirmar en el juego:
 - El jab es multihit con hitboxes delante de Tom Nook; la animación de Canela es de un solo golpe, así que visualmente no cambia.
 - Dash attack: usa la animación de Canela (deslizarse de panza). El daño sale al azar: 45 % bolsa de bayas (5 %), 30 % cosa chica (3 %), 25 % cosa pesada (8 %). Aún no se ve ningún objeto.
 - Tilt inferior: patada de 5 % más 3 % de la cola, que pega hacia atrás. Los 3 % de la cola son una cifra mía.
-- Smash lateral: 5 % sin cargar y 19 % con la carga completa. Se calcula leyendo el multiplicador de carga del juego; si no funciona, el daño queda entre 5 % y 7 %.
-- Peso y velocidades se cambian con un hook a `get_param_float`; si en el juego no se nota, hay que revisarlo.
+- Smash lateral: 5 % sin cargar y 19 % con la carga completa (golpe de Tommy, el que está lejos; el de Timmy, cerca, hace el 80 % y empuja menos). Se calcula leyendo el multiplicador de carga del juego; si no funciona, el daño queda entre 5 % y 7 %.
+- Peso, velocidades y velocidad de caída se cambian con un hook a `get_param_float` (`weight`, `run_speed_max`, `air_speed_x_stable`, `air_speed_y_stable` y `dive_speed_y`); si en el juego no se nota, hay que revisarlo. Caminar, dash inicial y aceleración aérea de la ficha ya son los de Canela, así que no se tocan.
+
+## Balance (ficha del personaje)
+
+La ficha que pasó el usuario: zoner/espaciador. Fortalezas: control del escenario, mucho daño y un final de partida con remontadas. Debilidades: movilidad mala, tarda en arrancar y una recuperación explotable. Se pidió también rebalancear el moveset; los números de daño de la lista del usuario no se tocaron, solo el empuje y la ventana de un golpe.
+
+Estadísticas (solo slots 8 a 15; los valores de Canela son los de ultimateframedata.com):
+
+| Estadística | Canela | Antes | Ahora (ficha) |
+| --- | --- | --- | --- |
+| Peso | 88 | 112 | 98 |
+| Caminar | 1.14 | 1.14 | 1.142 (sin tocar) |
+| Correr | 1.48 | 1.35 | 1.39 |
+| Dash inicial | 1.815 | 1.815 | 1.815 (sin tocar) |
+| Velocidad aérea | 1.02 | 0.90 | 0.987 |
+| Aceleración aérea | 0.06 | 0.06 | 0.06 (sin tocar) |
+| Caída | 1.3 | 1.3 | 1.6 |
+| Caída rápida | 2.08 | 2.08 | 2.56 |
+
+Gravedad y saltos no vienen en la ficha y quedan como los de Canela.
+
+Cambios en los golpes. El KO es el porcentaje aproximado en que el golpe saca a un rival de peso 100 desde el centro del escenario (Destino Final) sin DI, calculado con `tools/balance.py` (mi calculadora, lee los golpes directo de `src/tomnook/acmd`; se corre con `python -I tools/balance.py src/tomnook`; el juego real puede diferir unos puntos):
+
+| Golpe | Antes | Ahora | KO antes → ahora |
+| --- | --- | --- | --- |
+| Smash lateral, golpe de Tommy (lejos) | KBG 95, BKB 40 | igual, ahora es el hitbox 0 (si el rival está en los dos, vale este) | 257 / 119 / 69 (sin cargar / mitad / completo), igual |
+| Smash lateral, golpe de Timmy (cerca) | igual al de Tommy | 80 % del daño, KBG 85, BKB 30 | 257 / 119 / 69 → 370 / 184 / 116 |
+| Smash inferior, remate | KBG 100, BKB 45 | KBG 115, BKB 50 | 201 → 162 |
+| Aéreo trasero, 2.º golpe | KBG 88, BKB 30 | KBG 105, BKB 35 | 233 → 182 |
+| Aéreo superior, cabeza | KBG 92, BKB 32 | KBG 105, BKB 35 | 221 → 185 |
+| Aéreo superior, torso | KBG 85, BKB 25 | KBG 90, BKB 28 | 321 → 295 |
+| Lanzamiento hacia arriba | KBG 70, BKB 40 | KBG 80, BKB 45 | 213 → 176 |
+| Aéreo inferior, meteoro | 4 frames (12 a 15), tamaño 4.2 | 3 frames (12 a 14), tamaño 4.0; el resto de la patada empieza en el 15 y sigue terminando en el 27 | solo sirve fuera del escenario |
+
+La idea: Tom Nook gana con el espaciado y cuando le cuesta moverse tiene que poder terminar la vida con pocos golpes buenos (smash inferior, aéreo trasero, aéreo superior, lanzamiento hacia arriba y el smash de Tommy lejos). Lo que no se tocó: jab, tilts, dash attack, smash superior (KO 107 con el 15 %, que ya es el mejor), lanzamiento trasero (KO 150 de centro) y las bolsas del especial neutro (empuje fijo, no mata). Ninguno de estos números se probó en el juego.
 
 ## Dónde ajustar números
 
@@ -70,7 +105,7 @@ Supuestos de la fase 1 y cosas por confirmar en el juego:
 - `src/tomnook/acmd/specials.rs`: especial neutro (frame de soltar, alcance, arco y la tabla de daños al azar), los números del empujón del especial lateral en el piso (`SHOVE_*`, que también usa `grabs.rs`) y los golpes del especial lateral en el aire (`GRAB_*` el agarre y `SLAM_*` el golpe hacia abajo).
 - `src/tomnook/lloid.rs`: especial abajo (daño, tamaño y ángulo del golpe de la trampa; la trampa se apaga y se congela aquí).
 - `src/tomnook/status.rs`: constantes de arriba para el especial arriba (`BALLOON_LIFT`, cuánto despega del piso), para el especial lateral (`LUNGE_*` en el piso, `SIDE_*` en el aire) y para el bloqueo del especial lateral ya usado (`FIZZLE_*`).
-- `src/tomnook/params.rs`: peso, velocidades, duración de la trampa y los frames extra del globo (`BALLOON_EXTRA_FRAMES`).
+- `src/tomnook/params.rs`: peso, velocidades, caída, duración de la trampa y los frames extra del globo (`BALLOON_EXTRA_FRAMES`).
 
 Cada hitbox es una línea: `Hit::new(id, hueso, daño, ángulo, KBG, BKB, tamaño, x, y, z)`, con retoques como `.kick()`, `.bag()`, `.lr_pos()`. Los frames de cada animación de Canela están en `docs/ANIMACIONES_CANELA.md`.
 

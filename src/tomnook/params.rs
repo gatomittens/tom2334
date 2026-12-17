@@ -1,15 +1,22 @@
 use super::*;
 
-// Peso, velocidad de carrera y velocidad aérea de Tom Nook (luchador pesado).
-// Comparte `vl.prc` con Canela, así que estos tres valores se cambian al vuelo y solo en los
-// slots 8 a 15. Canela (slots 0 a 7) sigue con los suyos.
-const WEIGHT: f32 = 112.0;
-const RUN_SPEED: f32 = 1.35;
-const AIR_SPEED: f32 = 0.90;
+// Estadísticas de Tom Nook, las de la ficha del personaje (zoner lento): peso 98, correr 1.39, aire
+// 0.987 y caída 1.6 (rápida 2.56). Comparte `vl.prc` con Canela, así que estos cinco valores se
+// cambian al vuelo y solo en los slots 8 a 15. Canela (slots 0 a 7) sigue con los suyos.
+//
+// De la ficha, caminar (1.142), el dash inicial (1.815) y la aceleración aérea (0.06) ya son los de
+// Canela, así que no se tocan.
+const WEIGHT: f32 = 98.0;
+const RUN_SPEED: f32 = 1.39;
+const AIR_SPEED: f32 = 0.987;
+const FALL_SPEED: f32 = 1.6;
+const FAST_FALL_SPEED: f32 = 2.56;
 
 const WEIGHT_HASH: u64 = hash40("weight");
 const RUN_SPEED_HASH: u64 = hash40("run_speed_max");
 const AIR_SPEED_HASH: u64 = hash40("air_speed_x_stable");
+const FALL_SPEED_HASH: u64 = hash40("air_speed_y_stable");
+const FAST_FALL_SPEED_HASH: u64 = hash40("dive_speed_y");
 
 unsafe fn is_tom_nook(boma: &mut BattleObjectModuleAccessor) -> bool {
     utility::get_category(boma) == *BATTLE_OBJECT_CATEGORY_FIGHTER
@@ -69,6 +76,10 @@ pub unsafe fn get_param_float_replace(
         RUN_SPEED
     } else if param_type == AIR_SPEED_HASH {
         AIR_SPEED
+    } else if param_type == FALL_SPEED_HASH {
+        FALL_SPEED
+    } else if param_type == FAST_FALL_SPEED_HASH {
+        FAST_FALL_SPEED
     } else {
         return ret;
     };

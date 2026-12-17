@@ -15,7 +15,7 @@ unsafe extern "C" fn tomnook_attackairb(a: &mut L2CAgentBase) {
     clear(a);
     frame(a.lua_state_agent, 17.0);
     if macros::is_excute(a) {
-        Hit::new(0, "handr", 7.0, 361, 88, 30, 4.8, 0.0, 0.0, 0.0).bag().lr_pos().level(*ATTACK_SOUND_LEVEL_L).go(a);
+        Hit::new(0, "handr", 7.0, 361, 105, 35, 4.8, 0.0, 0.0, 0.0).bag().lr_pos().level(*ATTACK_SOUND_LEVEL_L).go(a);
     }
     wait(a.lua_state_agent, 5.0);
     clear(a);
@@ -31,8 +31,8 @@ unsafe extern "C" fn tomnook_attackairhi(a: &mut L2CAgentBase) {
     frame(a.lua_state_agent, 5.0);
     if macros::is_excute(a) {
         // la cabeza (el fuerte) y el cuello (más flojo)
-        Hit::new(0, "head", 8.0, 84, 92, 32, 4.4, 0.0, 1.0, 0.0).head().go(a);
-        Hit::new(1, "bust", 6.0, 84, 85, 25, 4.2, 0.0, 0.0, 0.0).head().go(a);
+        Hit::new(0, "head", 8.0, 84, 105, 35, 4.4, 0.0, 1.0, 0.0).head().go(a);
+        Hit::new(1, "bust", 6.0, 84, 90, 28, 4.2, 0.0, 0.0, 0.0).head().go(a);
     }
     wait(a.lua_state_agent, 7.0);
     clear(a);
@@ -47,19 +47,19 @@ unsafe extern "C" fn tomnook_attackairlw(a: &mut L2CAgentBase) {
     air_landing(a, true);
     frame(a.lua_state_agent, 12.0);
     if macros::is_excute(a) {
-        // meteoro
-        Hit::new(0, "footl", 13.0, 270, 78, 30, 4.2, 0.0, 0.0, 0.0).kick().level(*ATTACK_SOUND_LEVEL_L).go(a);
-        Hit::new(1, "footr", 13.0, 270, 78, 30, 4.2, 0.0, 0.0, 0.0).kick().level(*ATTACK_SOUND_LEVEL_L).go(a);
+        // meteoro: solo 3 frames (12 a 14), hay que acertarlo
+        Hit::new(0, "footl", 13.0, 270, 78, 30, 4.0, 0.0, 0.0, 0.0).kick().level(*ATTACK_SOUND_LEVEL_L).go(a);
+        Hit::new(1, "footr", 13.0, 270, 78, 30, 4.0, 0.0, 0.0, 0.0).kick().level(*ATTACK_SOUND_LEVEL_L).go(a);
     }
-    wait(a.lua_state_agent, 4.0);
+    wait(a.lua_state_agent, 3.0);
     clear(a);
-    frame(a.lua_state_agent, 16.0);
+    frame(a.lua_state_agent, 15.0);
     if macros::is_excute(a) {
-        // resto de la patada, sin meteoro
+        // resto de la patada, sin meteoro (termina en el frame 27, como antes)
         Hit::new(0, "footl", 8.0, 361, 70, 30, 4.0, 0.0, 0.0, 0.0).kick().go(a);
         Hit::new(1, "footr", 8.0, 361, 70, 30, 4.0, 0.0, 0.0, 0.0).kick().go(a);
     }
-    wait(a.lua_state_agent, 11.0);
+    wait(a.lua_state_agent, 12.0);
     clear(a);
     frame(a.lua_state_agent, 50.0);
     air_landing(a, false);

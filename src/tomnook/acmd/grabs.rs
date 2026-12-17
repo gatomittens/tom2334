@@ -32,7 +32,7 @@ const FTHROW_KICK: f32 = 4.0;
 /// Lanzamiento trasero: lo hace girar y lo suelta hacia atrás. Es el que mejor mata.
 const BTHROW: Throw = Throw { dmg: 12.0, angle: 135, kbg: 90, bkb: 30 };
 /// Lanzamiento hacia arriba: con todas sus fuerzas.
-const UTHROW: Throw = Throw { dmg: 11.0, angle: 88, kbg: 70, bkb: 40 };
+const UTHROW: Throw = Throw { dmg: 11.0, angle: 88, kbg: 80, bkb: 45 };
 /// Lanzamiento hacia abajo: dos golpes contra el suelo (el primero es DTHROW_SLAM, el segundo es este).
 const DTHROW: Throw = Throw { dmg: 6.0, angle: 75, kbg: 75, bkb: 50 };
 const DTHROW_SLAM: f32 = 3.0;

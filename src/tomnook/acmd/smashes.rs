@@ -1,10 +1,14 @@
 use super::*;
 
-// Daño del smash lateral: 5 % sin cargar, 19 % con la carga completa.
+// Daño del smash lateral: 5 % sin cargar, 19 % con la carga completa (el golpe fuerte).
 const FSMASH_MIN: f32 = 5.0;
 const FSMASH_MAX: f32 = 19.0;
+/// El golpe de cerca (Timmy) hace esta fracción del daño del golpe fuerte y empuja menos.
+const FSMASH_CLOSE_MUL: f32 = 0.8;
 
-// Smash lateral: Tom Nook llama a Timmy y Tommy y los dos dan una patada.
+// Smash lateral: Tom Nook llama a Timmy y Tommy y los dos dan una patada. Premia el espaciado: el
+// golpe fuerte es el de Tommy, que está lejos; el de Timmy, pegado a Tom Nook, es más flojo. Si el
+// rival está en los dos a la vez, vale el de Tommy (el de número más bajo gana).
 // Animación de Canela: 65 f; la carga empieza en el frame 4 y el golpe sale en el 13.
 unsafe extern "C" fn tomnook_attacks4(a: &mut L2CAgentBase) {
     frame(a.lua_state_agent, 4.0);
@@ -16,9 +20,9 @@ unsafe extern "C" fn tomnook_attacks4(a: &mut L2CAgentBase) {
     let ratio = if m > 1.0 && m <= 1.5 { ((m - 1.0) / 0.4).min(1.0) } else { 0.0 };
     let dmg = (FSMASH_MIN + (FSMASH_MAX - FSMASH_MIN) * ratio) / m.max(1.0);
     if macros::is_excute(a) {
-        // Timmy cerca y Tommy más lejos
-        Hit::new(0, "top", dmg, 361, 95, 40, 4.2, 0.0, 3.2, 6.5).kick().level(*ATTACK_SOUND_LEVEL_L).go(a);
-        Hit::new(1, "top", dmg, 361, 95, 40, 4.0, 0.0, 3.2, 10.5).kick().level(*ATTACK_SOUND_LEVEL_L).go(a);
+        // Tommy lejos (el fuerte) y Timmy cerca (el flojo)
+        Hit::new(0, "top", dmg, 361, 95, 40, 4.0, 0.0, 3.2, 10.5).kick().level(*ATTACK_SOUND_LEVEL_L).go(a);
+        Hit::new(1, "top", dmg * FSMASH_CLOSE_MUL, 361, 85, 30, 4.2, 0.0, 3.2, 6.5).kick().level(*ATTACK_SOUND_LEVEL_L).go(a);
     }
     wait(a.lua_state_agent, 6.0);
     clear(a);
@@ -50,10 +54,10 @@ unsafe extern "C" fn tomnook_attacklw4(a: &mut L2CAgentBase) {
         Hit::new(0, "handl", 1.8, 361, 10, 12, 4.4, 0.0, 0.0, 0.0).bag().lr_pos().no_clang().hitlag(0.7),
         Hit::new(1, "handr", 1.8, 361, 10, 12, 4.4, 0.0, 0.0, 0.0).bag().lr_pos().no_clang().hitlag(0.7),
     ]);
-    // remate: 6 % por cada lado, con mucho empuje
+    // remate: 6 % por cada lado, con mucho empuje (mata con porcentajes altos)
     if macros::is_excute(a) {
-        Hit::new(0, "handl", 6.0, 361, 100, 45, 4.8, 0.0, 0.0, 0.0).bag().lr_pos().level(*ATTACK_SOUND_LEVEL_L).go(a);
-        Hit::new(1, "handr", 6.0, 361, 100, 45, 4.8, 0.0, 0.0, 0.0).bag().lr_pos().level(*ATTACK_SOUND_LEVEL_L).go(a);
+        Hit::new(0, "handl", 6.0, 361, 115, 50, 4.8, 0.0, 0.0, 0.0).bag().lr_pos().level(*ATTACK_SOUND_LEVEL_L).go(a);
+        Hit::new(1, "handr", 6.0, 361, 115, 50, 4.8, 0.0, 0.0, 0.0).bag().lr_pos().level(*ATTACK_SOUND_LEVEL_L).go(a);
     }
     wait(a.lua_state_agent, 3.0);
     clear(a);
