@@ -97,6 +97,21 @@ unsafe fn grab_boxes(a: &mut L2CAgentBase, shape: &GrabShape) {
     );
 }
 
+/// Quita la red de Canela: el juego la crea al empezar cada agarre (agarre parado, corriendo y dándose vuelta)
+/// y Tom Nook no lleva red. Se quita en el frame 0 y otra vez en el 2, por si la crea después del primer frame.
+unsafe fn remove_net(a: &mut L2CAgentBase) {
+    for f in [0.0_f32, 2.0] {
+        frame(a.lua_state_agent, f);
+        if macros::is_excute(a) {
+            ArticleModule::remove_exist(
+                a.module_accessor,
+                *FIGHTER_SHIZUE_GENERATE_ARTICLE_BUTTERFLYNET,
+                smash::app::ArticleOperationTarget(*ARTICLE_OPE_TARGET_ALL),
+            );
+        }
+    }
+}
+
 /// Un agarre completo: cajas activas 3 frames desde `start`; el área que recoge objetos
 /// (la red de Canela puede guardarlos) queda 5 frames.
 unsafe fn grab_script(a: &mut L2CAgentBase, start: f32, shape: &GrabShape, item_area: i32) {
@@ -116,21 +131,13 @@ unsafe fn grab_script(a: &mut L2CAgentBase, start: f32, shape: &GrabShape, item_
     }
 }
 
-// Agarre parado. Animación de Canela: 70 f; las cajas salen en el frame 14.
+// Agarre parado. Animación propia (70 f, el largo de la de Canela): las cajas salen en el frame 14.
 unsafe extern "C" fn tomnook_catch(a: &mut L2CAgentBase) {
+    remove_net(a);
     grab_script(a, 14.0, &GRAB_STAND, *FIGHTER_MURABITO_AREA_KIND_SEARCH_ITEM_CATCH);
-    // la red de Canela se guarda a mitad de la animación
-    frame(a.lua_state_agent, 43.0);
-    if macros::is_excute(a) {
-        ArticleModule::remove_exist(
-            a.module_accessor,
-            *FIGHTER_MURABITO_GENERATE_ARTICLE_BUTTERFLYNET,
-            smash::app::ArticleOperationTarget(*ARTICLE_OPE_TARGET_ALL),
-        );
-    }
 }
 
-// Agarre corriendo. Animación de Canela: 66 f; las cajas salen en el frame 15.
+// Agarre corriendo. Animación propia (66 f, el largo de la de Canela): las cajas salen en el frame 15.
 // El especial lateral en el piso empieza con este mismo agarre (el movimiento hacia adelante se lo
 // da `status.rs`) y solo cambia la velocidad de la animación.
 unsafe extern "C" fn tomnook_catchdash(a: &mut L2CAgentBase) {
@@ -138,6 +145,9 @@ unsafe extern "C" fn tomnook_catchdash(a: &mut L2CAgentBase) {
     if side {
         frame(a.lua_state_agent, 1.0);
         macros::FT_MOTION_RATE(a, SIDE_RUSH_RATE);
+    }
+    remove_net(a);
+    if side {
         frame(a.lua_state_agent, 15.0);
         macros::FT_MOTION_RATE(a, 1.0);
     }
@@ -147,12 +157,13 @@ unsafe extern "C" fn tomnook_catchdash(a: &mut L2CAgentBase) {
     }
 }
 
-// Agarre dándose vuelta. Animación de Canela: 63 f; las cajas salen en el frame 17.
+// Agarre dándose vuelta. Animación propia (63 f, el largo de la de Canela): las cajas salen en el frame 17.
 unsafe extern "C" fn tomnook_catchturn(a: &mut L2CAgentBase) {
+    remove_net(a);
     grab_script(a, 17.0, &GRAB_TURN, *FIGHTER_MURABITO_AREA_KIND_SEARCH_ITEM_CATCH_TURN);
 }
 
-// Golpe de agarre: bolsa de bayas en el estómago. Animación de Canela: 30 f; el golpe va en el frame 5.
+// Golpe de agarre: bolsa de bayas en el estómago. Animación propia (30 f): el golpe va en el frame 5.
 // La caja cubre todo el frente de Tom Nook y solo le pega al rival que tiene agarrado.
 unsafe extern "C" fn tomnook_catchattack(a: &mut L2CAgentBase) {
     frame(a.lua_state_agent, 5.0);
@@ -217,7 +228,7 @@ unsafe fn finish_camera(a: &mut L2CAgentBase, x: f32, y: f32) {
 }
 
 // Lanzamiento delantero: patada fuerte al estómago.
-// Animación de Canela: 56 f; lo suelta en el frame 15. La patada pega un frame antes.
+// Animación propia (56 f): la suela del pie llega al rival en el frame 13 y lo suelta en el 15.
 // Si viene del especial lateral (agarre de carrera), es el empujón: la misma patada, con los
 // números de SHOVE.
 unsafe extern "C" fn tomnook_throwf(a: &mut L2CAgentBase) {
@@ -243,23 +254,23 @@ unsafe extern "C" fn tomnook_throwf(a: &mut L2CAgentBase) {
     throw_release(a);
 }
 
-// Lanzamiento trasero: lo hace girar y lo suelta hacia atrás.
-// Animación de Canela: 62 f; lo suelta en el frame 14 y se da vuelta en el 15.
-// Las 3 vueltas completas necesitan una animación nueva; con la de Canela gira una sola vez.
+// Lanzamiento trasero: lo hace girar tres vueltas y media y lo suelta hacia atrás.
+// Animación propia (62 f): gira del frame 4 al 28 sosteniéndolo con la mano derecha; en el frame 28 Tom Nook ya mira hacia donde
+// sale el rival, lo suelta, y en el 29 el juego lo da vuelta (la animación vuelve a mirar al frente en ese mismo frame).
 unsafe extern "C" fn tomnook_throwb(a: &mut L2CAgentBase) {
     throw_data(a, &BTHROW);
-    frame(a.lua_state_agent, 13.0);
+    frame(a.lua_state_agent, 26.0);
     finish_camera(a, -7.0, 2.0);
-    frame(a.lua_state_agent, 14.0);
+    frame(a.lua_state_agent, 28.0);
     throw_release(a);
-    frame(a.lua_state_agent, 15.0);
+    frame(a.lua_state_agent, 29.0);
     if macros::is_excute(a) {
         macros::REVERSE_LR(a);
     }
 }
 
 // Lanzamiento hacia arriba: con todas sus fuerzas.
-// Animación de Canela: 72 f; lo suelta en el frame 20.
+// Animación propia (72 f): se agacha tirando del rival y se estira de golpe con él sobre la cabeza; lo suelta en el frame 20.
 unsafe extern "C" fn tomnook_throwhi(a: &mut L2CAgentBase) {
     throw_data(a, &UTHROW);
     frame(a.lua_state_agent, 20.0);
@@ -267,11 +278,11 @@ unsafe extern "C" fn tomnook_throwhi(a: &mut L2CAgentBase) {
 }
 
 // Lanzamiento hacia abajo: dos golpes contra el suelo, de un lado y del otro.
-// Animación de Canela: 50 f; el rival toca el piso a la izquierda en el frame 16 y al
-// otro lado en el 18, que es cuando lo suelta.
+// Animación propia (50 f): el rival toca el piso a la izquierda de Tom Nook en el frame 12 y a la derecha en el 22,
+// que es cuando lo suelta.
 unsafe extern "C" fn tomnook_throwlw(a: &mut L2CAgentBase) {
     throw_data(a, &DTHROW);
-    frame(a.lua_state_agent, 16.0);
+    frame(a.lua_state_agent, 12.0);
     held_hit(
         a,
         Hit::new(0, "throw", DTHROW_SLAM, 361, 100, 0, 8.0, 0.0, 0.0, 0.0)
@@ -280,7 +291,7 @@ unsafe extern "C" fn tomnook_throwlw(a: &mut L2CAgentBase) {
             .no_clang()
             .level(*ATTACK_SOUND_LEVEL_M),
     );
-    frame(a.lua_state_agent, 18.0);
+    frame(a.lua_state_agent, 22.0);
     clear(a);
     throw_release(a);
 }

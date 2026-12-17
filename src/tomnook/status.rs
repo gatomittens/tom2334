@@ -555,7 +555,9 @@ unsafe fn balloon_frame(fighter: &mut L2CFighterCommon, status: i32) {
 const LUNGE_FROM: f32 = 2.0;
 const LUNGE_TO: f32 = 18.0;
 const LUNGE_SPEED: f32 = 2.6;
-const DASH_MOTION: &str = "attack_dash";
+/// Animación de la zambullida del especial lateral en el aire: la de Canela del ataque corriendo (se tira de panza), que ahora vive en el
+/// movimiento "special_air_s_start" (los scripts de ese movimiento quedan vacíos en `acmd/poses.rs`). "attack_dash" es el ataque corriendo.
+const DASH_MOTION: &str = "special_air_s_start";
 const SIDE_LUNGE_FRAMES: i32 = 16;
 const SIDE_LUNGE_SPEED: f32 = 3.4;
 /// Caída por frame durante el lanzamiento en el aire: 0 para que vaya perfectamente recto.

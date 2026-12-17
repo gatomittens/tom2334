@@ -45,27 +45,33 @@ unsafe extern "C" fn tomnook_attacklw3(a: &mut L2CAgentBase) {
 
 // Dash attack: "arroja" algo y el daño depende de lo que salga.
 // 45 % bolsa de bayas (5 %), 30 % cosa chica de la casa (3 %), 25 % cosa pesada (8 %).
-// Con la animación de Canela (se tira de panza) no se puede ver el objeto; el golpe va con el cuerpo.
+// Animación propia (60 f, con el avance de la de Canela): Tom Nook derrapa, echa el brazo derecho atrás y lanza la bolsa de bayas
+// en el frame 10; la bolsa es la pieza del modelo pegada a la mano (hueso StickR) y al soltarla vuela por su cuenta (gravedad y giro)
+// hasta caer al piso en el frame 21. El golpe va pegado a ese hueso, así que viaja con la bolsa. Siempre se ve la bolsa; lo que
+// cambia con la suerte es el daño y el empuje.
 unsafe extern "C" fn tomnook_attackdash(a: &mut L2CAgentBase) {
-    // La misma animación la usa el especial lateral en el aire (Tom Nook se lanza de panza): sus
-    // golpes los crea el estado (`status.rs`), así que aquí no hay ninguno.
+    // Esta animación ya no la usa el especial lateral en el aire (usa "special_air_s_start"), pero se deja la guarda por si acaso:
+    // los golpes de ese especial los crea el estado (`status.rs`).
     if super::super::status::side_air_active(a.module_accessor) {
         return;
     }
     let roll = sv_math::rand(hash40("fighter"), 100);
     let (dmg, kbg, bkb, size) = if roll < 45 {
-        (5.0, 60, 40, 3.8)
+        (5.0, 60, 40, 3.0)
     } else if roll < 75 {
-        (3.0, 50, 30, 3.4)
+        (3.0, 50, 30, 2.6)
     } else {
-        (8.0, 70, 45, 4.2)
+        (8.0, 70, 45, 3.3)
     };
-    frame(a.lua_state_agent, 6.0);
+    frame(a.lua_state_agent, 9.0);
     if macros::is_excute(a) {
-        Hit::new(0, "head", dmg, 361, kbg, bkb, size, 0.0, 0.0, 0.0).body().go(a);
-        Hit::new(1, "bust", dmg, 361, kbg, bkb, size + 0.4, 0.0, 0.0, 0.0).body().go(a);
+        Hit::new(0, "stickr", dmg, 361, kbg, bkb, size, 0.0, 0.0, 0.3)
+            .capsule(0.0, 0.0, 4.2)
+            .bag()
+            .no_clang()
+            .go(a);
     }
-    wait(a.lua_state_agent, 18.0);
+    wait(a.lua_state_agent, 11.0);
     clear(a);
 }
 
